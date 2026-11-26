@@ -1,7 +1,7 @@
 # ai-agents.wezterm
 
 A WezTerm plugin for keeping track of panes that run AI coding agents
-(Claude Code, Codex, ...) across all workspaces. It detects agent panes,
+(Claude Code, Codex, Antigravity CLI, ...) across all workspaces. It detects agent panes,
 tracks whether each agent is busy, idle or waiting for you, and shows
 that where you want it. Inspired by [herdr](https://herdr.dev/).
 
@@ -86,7 +86,7 @@ resets it once the agent is gone. Off by default.
 
 ```lua
 agents.setup({
- backgrounds = { claude = "#3b332e", codex = "#2d3838" },
+ backgrounds = { claude = "#3b332e", codex = "#2d3838", antigravity = "#2d3346" },
 })
 ```
 
@@ -128,8 +128,8 @@ config.keys = {
 ## How agents and states are detected
 
 A pane is an agent pane when its foreground process, or one of its
-descendants, matches an entry in [`agents`](#agent-entries) (claude and
-codex by default):
+descendants, matches an entry in [`agents`](#agent-entries) (claude,
+codex and antigravity by default):
 
 - The comm name, `argv[0]` or executable basename must equal `process`.
   The executable alone is not enough for version-managed installs, which
@@ -145,12 +145,33 @@ The state comes only from the pane title, matched against the agent's
 
 - Claude Code prefixes its title with `◐` / `◑` while working (`>` in
   its alternate mode); its idle prefixes `✳` / `*` count as idle.
+
 - Codex starts its title with a braille spinner (`⠋`, `⠙`, ...) while
   working and with `[ ! ] Action Required` when it needs you (e.g. an
   approval). This needs `[tui] terminal_title` in Codex's config to
   include `"spinner"` or `"activity"` (the default does) and
   `tui.animations = true` for the spinner.
+
+- The Antigravity CLI (`agy`) sets no title by itself. Its patterns expect
+  a custom window title script whose output starts with `⠋` while working
+  and `?` while authenticating (waiting); without one it always shows as
+  idle. For example:
+
+  ```sh
+  #!/usr/bin/env bash
+  jq -r '
+    (.workspace.current_dir // .cwd // "" | split("/") | last) as $dir |
+    (.agent_state // "idle") as $state |
+    (if $state == "idle" then ""
+     elif $state == "authenticating" then "? "
+     elif $state == "error" then "! "
+     else "⠋ " end) as $icon |
+    "\($icon)agy:\($dir)"
+  '
+  ```
+
 - Agents without title patterns are always idle.
+
 - Under tmux (the title is static) or with titles disabled, every agent
   shows as idle.
 
@@ -164,7 +185,7 @@ All options are optional.
 | `scan_interval` | `1`                                                         | Minimum seconds between background scans. The selector and the jump action always scan afresh.         |
 | `backgrounds`   | `{}`                                                        | Background color per agent name, merged per key. See [background tint](#3-background-tint).            |
 | `notify`        | `true`                                                      | Toast when an unseen agent finishes or starts waiting. See [notifications](#4-notifications-and-jump). |
-| `agents`        | claude, codex                                               | Agents to detect. Setting this **replaces** the whole list.                                            |
+| `agents`        | claude, codex, antigravity                                  | Agents to detect. Setting this **replaces** the whole list.                                            |
 
 ### Agent entries
 
@@ -180,8 +201,8 @@ separate patterns rather than inside a `[]` class.
 
 To track other agents, add them to `agents`. They are detected and
 counted, but show as idle unless given `busy_title` / `waiting_title`.
-Setting `agents` replaces the defaults, so copy the claude and codex
-entries from [`plugin/init.lua`](plugin/init.lua) to keep them.
+Setting `agents` replaces the defaults, so copy the claude, codex and
+antigravity entries from [`plugin/init.lua`](plugin/init.lua) to keep them.
 
 Full example:
 
@@ -189,7 +210,7 @@ Full example:
 agents.setup({
  icons = { idle = "- " },
  scan_interval = 1,
- backgrounds = { claude = "#3b332e", codex = "#2d3838" },
+ backgrounds = { claude = "#3b332e", codex = "#2d3838", antigravity = "#2d3346" },
  agents = {
   {
    name = "claude",

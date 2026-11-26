@@ -22,6 +22,15 @@ M.config = {
 			busy_title = { "^⠋", "^⠙", "^⠹", "^⠸", "^⠼", "^⠴", "^⠦", "^⠧", "^⠇", "^⠏" },
 			waiting_title = "^%[ [!.] %] Action Required",
 		},
+		{
+			-- Antigravity CLI. It sets no title by itself; these match a custom
+			-- window title script that prefixes "⠋ " while working and "? " while
+			-- authenticating (see README).
+			name = "antigravity",
+			process = "agy",
+			busy_title = "^⠋ ",
+			waiting_title = "^%? ",
+		},
 	},
 	icons = { waiting = "▲ ", done = "✓ ", busy = "● ", idle = "○ " },
 	scan_interval = 1,

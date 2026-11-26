@@ -110,6 +110,11 @@ test("matches an agent running as a descendant of a wrapper", function()
 	same(states(plugin), { [1] = "idle:claude" }, "states")
 end)
 
+test("detects the Antigravity CLI by its agy command", function()
+	local plugin = load_plugin(tab_per_pane({ fake.pane({ id = 1, info = fake.process("agy"), title = "agy" }) }))
+	same(states(plugin), { [1] = "idle:antigravity" }, "states")
+end)
+
 test("does not match an agent name in an editor's arguments", function()
 	local nvim = fake.process("nvim", { "nvim", "codex.md" })
 	local plugin = load_plugin(tab_per_pane({ fake.pane({ id = 1, info = nvim }) }))
@@ -164,6 +169,21 @@ test("reads codex's spinner and Action Required title prefixes", function()
 	expected[13] = "idle:codex"
 	local plugin = load_plugin(tab_per_pane(panes))
 	same(states(plugin), expected, "states")
+end)
+
+test("reads the antigravity title script's prefixes", function()
+	local titles = { "⠋ agy:proj", "? agy:proj", "! agy:proj", "agy:proj" }
+	local panes = {}
+	for i, title in ipairs(titles) do
+		table.insert(panes, fake.pane({ id = i, info = fake.process("agy"), title = title }))
+	end
+	local plugin = load_plugin(tab_per_pane(panes))
+	same(states(plugin), {
+		[1] = "busy:antigravity",
+		[2] = "waiting:antigravity",
+		[3] = "idle:antigravity",
+		[4] = "idle:antigravity",
+	}, "states")
 end)
 
 test("checks waiting_title before busy_title on any agent", function()
