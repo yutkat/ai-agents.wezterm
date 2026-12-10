@@ -13,6 +13,8 @@ that where you want it. Inspired by [herdr](https://herdr.dev/).
    while an agent runs in them.
 4. [Notifications and jump](#4-notifications-and-jump): get a toast when
    an agent you are not looking at finishes or needs you, and jump to it.
+5. [Navigation history](#5-navigation-history): step back and forward
+   across panes, tabs and workspaces, or pick from recent panes.
 
 ## Installation
 
@@ -125,6 +127,29 @@ config.keys = {
 - It is also available as a function,
   `agents.jump_to_attention(window, pane)`.
 
+### 5. Navigation history
+
+Tracks focus transitions across panes, tabs and workspaces so you can
+jump back to where you were (for example after `JumpToAttention` or
+`ShowAgentSelector`), step forward again, or pick a pane from a fuzzy
+history popup.
+
+```lua
+config.keys = {
+ { key = "[", mods = "ALT", action = agents.action.GoBack },
+ { key = "]", mods = "ALT", action = agents.action.GoForward },
+ { key = "[", mods = "ALT|CTRL", action = agents.action.ShowHistory },
+}
+```
+
+- `history_limit`: maximum entries kept (default `100`).
+- History is stored in `wezterm.GLOBAL` and survives config reloads.
+  Closed panes are pruned automatically when navigating.
+- Only focused GUI windows record focus changes, so unfocused windows
+  (such as scratchpads) do not pollute the stack.
+- Also available as functions: `agents.go_back(window, pane)`,
+  `agents.go_forward(window, pane)` and `agents.show_history(window, pane)`.
+
 ## How agents and states are detected
 
 A pane is an agent pane when its foreground process, or one of its
@@ -185,6 +210,7 @@ All options are optional.
 | `scan_interval` | `1`                                                         | Minimum seconds between background scans. The selector and the jump action always scan afresh.         |
 | `backgrounds`   | `{}`                                                        | Background color per agent name, merged per key. See [background tint](#3-background-tint).            |
 | `notify`        | `true`                                                      | Toast when an unseen agent finishes or starts waiting. See [notifications](#4-notifications-and-jump). |
+| `history_limit` | `100`                                                       | Maximum pane focus transitions kept in navigation history. See [navigation history](#5-navigation-history). |
 | `agents`        | claude, codex, antigravity                                  | Agents to detect. Setting this **replaces** the whole list.                                            |
 
 ### Agent entries

@@ -534,6 +534,155 @@ test("orders selector entries waiting, done, busy, idle", function()
 	eq(table.concat(ids, ","), "3,6,2,5,1,4", "order")
 end)
 
+-- Navigation history
+
+test("records focused panes and navigates back and forward across workspaces", function()
+	local p1 = fake.pane({ id = 1, info = fake.process("zsh"), title = "zsh:home", cwd = "/home/u" })
+	local p2 = claude_pane(2, "◐ Fix bug")
+	local p3 = fake.pane({ id = 3, info = fake.process("nvim"), title = "nvim" })
+	local plugin, wezterm = load_plugin({
+		{ workspace = "default", tabs = { { id = 1, panes = { p1 } }, { id = 3, panes = { p3 } } } },
+		{ workspace = "work", tabs = { { id = 2, panes = { p2 } } } },
+	})
+
+	local unfocused = fake.window("default", false, p3)
+	wezterm.emit("update-status", unfocused, p3)
+	eq(wezterm.GLOBAL.ai_agents_history, nil, "unfocused window does not record")
+
+	local win = fake.window("default", true, p1)
+	wezterm.emit("update-status", win, p1)
+	wezterm.emit("update-status", win, p2)
+	wezterm.emit("update-status", win, p3)
+	eq(wezterm.GLOBAL.ai_agents_history, "3:1,2,3", "recorded history")
+
+	plugin.go_back(win, p3)
+	eq(p2.activated, 1, "back to p2")
+	eq(wezterm.active_workspace, "work", "switched to work workspace")
+	eq(wezterm.GLOBAL.ai_agents_history, "2:1,2,3", "cursor moved back")
+
+	-- Arriving at p2 clears the guard without clobbering forward entry p3.
+	win.workspace = "work"
+	wezterm.emit("update-status", win, p2)
+	eq(wezterm.GLOBAL.ai_agents_history, "2:1,2,3", "forward stack kept")
+
+	plugin.go_back(win, p2)
+	eq(p1.activated, 1, "back to p1")
+	eq(wezterm.active_workspace, "default", "switched back to default")
+	win.workspace = "default"
+	wezterm.emit("update-status", win, p1)
+
+	plugin.go_forward(win, p1)
+	eq(p2.activated, 2, "forward to p2")
+	win.workspace = "work"
+	wezterm.emit("update-status", win, p2)
+
+	-- Visiting a new pane from the middle truncates the forward stack.
+	local p4 = fake.pane({ id = 4, info = fake.process("zsh"), title = "zsh" })
+	wezterm.emit("update-status", win, p4)
+	eq(wezterm.GLOBAL.ai_agents_history, "3:1,2,4", "forward entry truncated")
+end)
+
+test("skips closed panes and collapses duplicates when navigating history", function()
+	local p1 = fake.pane({ id = 1, info = fake.process("zsh"), title = "one" })
+	local p2 = fake.pane({ id = 2, info = fake.process("zsh"), title = "two" })
+	local p3 = fake.pane({ id = 3, info = fake.process("zsh"), title = "three" })
+	local windows = tab_per_pane({ p1, p2, p3 })
+	local plugin, wezterm = load_plugin(windows)
+	local win = fake.window("default", true, p1)
+
+	wezterm.emit("update-status", win, p1)
+	wezterm.emit("update-status", win, p2)
+	wezterm.emit("update-status", win, p1)
+	wezterm.emit("update-status", win, p3)
+	eq(wezterm.GLOBAL.ai_agents_history, "4:1,2,1,3", "initial history")
+
+	-- Close p2; adjacent duplicates of p1 collapse so back goes straight to p1.
+	table.remove(windows[1].tabs, 2)
+	plugin.go_back(win, p3)
+	eq(p1.activated, 1, "skipped dead p2 to p1")
+	eq(wezterm.GLOBAL.ai_agents_history, "1:1,3", "pruned and collapsed")
+end)
+
+test("records origin and target when jumping via attention or selector", function()
+	local editor = fake.pane({ id = 1, info = fake.process("nvim"), title = "nvim" })
+	local agent = claude_pane(2, "◐ x")
+	local plugin, wezterm = load_plugin(tab_per_pane({ editor, agent }))
+	focus(wezterm, editor)
+	states(plugin)
+	agent.title = "✳ x"
+
+	local win = fake.window("default", true, editor)
+	plugin.jump_to_attention(win, editor)
+	eq(agent.activated, 1, "jumped to agent")
+	eq(wezterm.GLOBAL.ai_agents_history, "2:1,2", "recorded origin and agent")
+
+	plugin.go_back(win, agent)
+	eq(editor.activated, 1, "returned to editor")
+
+	wezterm.emit("update-status", win, editor)
+	plugin.show_agent_selector(win, editor)
+	local selector = win.actions[1].action.InputSelector
+	selector.action(win, editor, "2", selector.choices[1].label)
+	eq(agent.activated, 2, "selector jumped to agent")
+	plugin.go_back(win, agent)
+	eq(editor.activated, 2, "returned to editor after selector jump")
+end)
+
+test("lists deduplicated history entries and jumps on selection", function()
+	local p1 = fake.pane({ id = 1, info = fake.process("zsh"), title = "zsh", cwd = "/home/u/proj" })
+	local p2 = claude_pane(2, "◐ Fix bug")
+	local p3 = fake.pane({ id = 3, info = fake.process("nvim"), title = "nvim" })
+	local plugin, wezterm = load_plugin({
+		{ workspace = "default", tabs = { { id = 1, panes = { p1 } }, { id = 3, panes = { p3 } } } },
+		{ workspace = "work", tabs = { { id = 2, title = "agent tab", panes = { p2 } } } },
+	})
+	local win = fake.window("default", true, p1)
+
+	plugin.show_history(win, p1)
+	eq(#win.actions, 0, "no picker with only one pane")
+	eq(toast_messages(win), "No navigation history", "toast")
+
+	wezterm.emit("update-status", win, p2)
+	wezterm.emit("update-status", win, p1)
+	wezterm.emit("update-status", win, p3)
+	plugin.go_back(win, p3)
+	wezterm.emit("update-status", win, p1)
+
+	-- History is 3:1,2,1,3 (cursor on second 1); dedup keeps 3 (→), second 1 (●), 2 (←).
+	plugin.show_history(win, p1)
+	local selector = win.actions[1].action.InputSelector
+	eq(selector.title, "Navigation History", "title")
+	eq(#selector.choices, 3, "deduped choice count")
+	eq(selector.choices[1].label, "→  default: nvim", "forward entry")
+	eq(selector.choices[2].label, "●  [proj]  default: zsh", "current entry")
+	eq(selector.choices[3].label, "← claude  work: agent tab", "back agent entry")
+
+	selector.action(win, p1, selector.choices[3].id, selector.choices[3].label)
+	eq(p2.activated, 1, "activated chosen history entry")
+	eq(wezterm.active_workspace, "work", "switched workspace")
+	eq(wezterm.GLOBAL.ai_agents_history, "2:1,2,1,3", "cursor moved to chosen index")
+end)
+
+test("keeps history across a config reload, respects history_limit and recovers from corrupt GLOBAL", function()
+	local p1 = fake.pane({ id = 1, info = fake.process("zsh"), title = "1" })
+	local p2 = fake.pane({ id = 2, info = fake.process("zsh"), title = "2" })
+	local p3 = fake.pane({ id = 3, info = fake.process("zsh"), title = "3" })
+	local windows = tab_per_pane({ p1, p2, p3 })
+	local globals = { ai_agents_history = "corrupt" }
+	local plugin, wezterm = load_plugin(windows, globals)
+	plugin.setup({ history_limit = 2 })
+	local win = fake.window("default", true, p1)
+
+	wezterm.emit("update-status", win, p1)
+	wezterm.emit("update-status", win, p2)
+	wezterm.emit("update-status", win, p3)
+	eq(globals.ai_agents_history, "2:2,3", "trimmed to history_limit")
+
+	local reloaded = load_plugin(windows, globals)
+	reloaded.go_back(win, p3)
+	eq(p2.activated, 1, "navigated back after reload")
+end)
+
 local real_time = os.time
 local failed = 0
 for _, t in ipairs(tests) do
