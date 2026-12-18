@@ -84,7 +84,7 @@ local function read_limits(data, shared, now)
 	return limits
 end
 
-local reports, contexts = {}, {}
+local reports, contexts, summary = {}, {}, ""
 
 -- Concurrent panes often report the same account. Show the highest
 -- observed use per window once, and keep context usage per pane.
@@ -92,10 +92,10 @@ function M.update(entries, agents, now)
 	local by_agent = {}
 	contexts = {}
 	for _, entry in ipairs(entries) do
+		local shared = by_agent[entry.name] or {}
+		by_agent[entry.name] = shared
 		local data = entry.usage
 		if data then
-			local shared = by_agent[entry.name] or {}
-			by_agent[entry.name] = shared
 			local limits = read_limits(data, shared, now)
 			local context = percentage(data.context)
 			entry.usage = format_limits(limits, now)
@@ -107,12 +107,19 @@ function M.update(entries, agents, now)
 		end
 	end
 	reports = {}
+	local parts = {}
 	for _, agent in ipairs(agents) do
 		local limits = by_agent[agent.name]
-		if limits and next(limits) then
-			table.insert(reports, { name = agent.name, icon = agent.icon, limits = limits })
+		if limits then
+			local primary = ordered_limits(limits)[1]
+			local prefix = agent.icon or (agent.name .. " ")
+			table.insert(parts, prefix .. (primary and primary.used or "--") .. "%")
+			if primary then
+				table.insert(reports, { name = agent.name, icon = agent.icon, limits = limits })
+			end
 		end
 	end
+	summary = table.concat(parts, " ")
 end
 
 -- Give custom formatters a snapshot they can reorder without affecting the cache.
@@ -125,16 +132,9 @@ function M.data(pane)
 end
 
 function M.summary(pane)
-	local data = M.data(pane)
-	local parts = {}
-	for _, agent in ipairs(data.agents) do
-		local prefix = agent.icon or (agent.name .. " ")
-		table.insert(parts, prefix .. agent.limits[1].used .. "%")
-	end
-	local summary = table.concat(parts, " ")
-	if data.context then
-		local text = "ctx:" .. data.context .. "%"
-		return summary == "" and text or summary .. " │ " .. text
+	local context = pane and contexts[pane:pane_id()]
+	if context then
+		return summary .. " │ ctx:" .. context .. "%"
 	end
 	return summary
 end

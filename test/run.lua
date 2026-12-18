@@ -291,11 +291,30 @@ test("converts Codex limits to used percentages and keeps task and action titles
 	eq(plugin.usage(pane), "0%")
 	pane.title = "proj | Context 0% used"
 	selector_labels(plugin)
-	eq(plugin.usage(pane), "ctx:0%")
-	eq(plugin.usage(), "")
+	eq(plugin.usage(pane), "--% │ ctx:0%")
+	eq(plugin.usage(), "--%")
 	eq(#plugin.usage_data().agents, 0)
 	eq(plugin.usage_data(pane).context, 0)
 	eq(plugin.usage_data().context, nil)
+end)
+
+test("shows one placeholder until a quota arrives and removes it when the last agent exits", function()
+	local first = codex_pane(1, "project")
+	local second = codex_pane(2, "project | Context 45% used")
+	local windows = tab_per_pane({ first, second })
+	local plugin, wezterm = load_plugin(windows)
+	wezterm.emit("update-status")
+	eq(plugin.usage(), "--%")
+	eq(plugin.usage(second), "--% │ ctx:45%")
+	second.title = "project | 5h 100% left"
+	selector_labels(plugin)
+	eq(plugin.usage(), "0%")
+	table.remove(windows[1].tabs, 2)
+	selector_labels(plugin)
+	eq(plugin.usage(), "--%")
+	first.info = fake.process("zsh")
+	plugin.show_agent_selector(fake.window(), nil)
+	eq(plugin.usage(), "")
 end)
 
 test("combines shared windows once, keeping context and selector usage per pane", function()
@@ -336,6 +355,10 @@ test("orders usage by configured agent and prefers 5h over earlier labels", func
 	wezterm.emit("update-status")
 	eq(plugin.usage(), "34% 20% ✦6%")
 	eq(plugin.usage_data().agents[1].limits[2].label, "1h")
+	codex.title = "x | Context 45% used"
+	selector_labels(plugin)
+	eq(plugin.usage(), "34% --% ✦6%")
+	codex.title = "x | 5h 80% left"
 	plugin.setup({
 		agents = { { name = "custom", process = "agy" }, { name = "codex", process = "codex", icon = "X" } },
 	})
@@ -385,13 +408,16 @@ test("expires reported windows and rejects stale jobs and malformed usage", func
 	eq(plugin.usage(), "0%")
 	eq(#plugin.usage_data().agents[1].limits, 1)
 	eq(plugin.usage_data().agents[1].limits[1].reset, 181000)
+	now = 181000
+	wezterm.emit("update-status")
+	eq(plugin.usage(), "--%")
 	pane.info.pid = 43
 	selector_labels(plugin)
-	eq(plugin.usage(pane), "")
+	eq(plugin.usage(pane), "--%")
 	eq(#plugin.usage_data(pane).agents, 0)
 	pane.user_vars.ai_agent_usage = "invalid"
 	selector_labels(plugin)
-	eq(plugin.usage(pane), "")
+	eq(plugin.usage(pane), "--%")
 	eq(plugin.summary(), "○1")
 end)
 

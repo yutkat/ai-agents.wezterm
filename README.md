@@ -87,7 +87,8 @@ agents.summary({ icons = { idle = "-" } })
 
 #### Usage and resets
 
-`agents.usage()` shows one percentage **used** per agent, e.g. `34% 20% ✦6%`.
+`agents.usage()` shows the percentage **used** per running agent, e.g.
+`34% --% ✦6%`. `--%` means no current quota is available.
 It prefers the 5-hour window and takes the highest reported usage across
 open panes. Claude and OpenAI icons require Nerd Fonts 3.5 or later.
 Pass a pane to include its context usage. The selector keeps all windows
