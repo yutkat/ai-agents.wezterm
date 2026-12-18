@@ -108,19 +108,7 @@ return function(deps)
 			local workspace = mux_win:get_workspace()
 			for _, tab in ipairs(mux_win:tabs()) do
 				for _, pane in ipairs(tab:panes()) do
-					local ok, entry = pcall(function()
-						local agent = detect.find_agent(pane)
-						return {
-							pane = pane,
-							workspace = workspace,
-							tab_title = pane_utils.tab_title(tab, pane),
-							name = agent and agent.name or nil,
-							dir = pane_utils.cwd_basename(pane),
-						}
-					end)
-					if ok and entry then
-						map[pane:pane_id()] = entry
-					end
+					map[pane:pane_id()] = { pane = pane, tab = tab, workspace = workspace }
 				end
 			end
 		end
@@ -191,6 +179,13 @@ return function(deps)
 		step(window, pane, 1)
 	end
 
+	local function history_label(entry, marker)
+		local agent = detect.find_agent(entry.pane)
+		entry.tab_title = pane_utils.tab_title(entry.tab, entry.pane)
+		entry.dir = pane_utils.cwd_basename(entry.pane)
+		return pane_utils.label(entry, agent and (marker .. " " .. agent.name) or marker)
+	end
+
 	local function show(window, pane)
 		record(pane)
 
@@ -215,17 +210,16 @@ return function(deps)
 		local choices = {}
 		for i = #state.entries, 1, -1 do
 			local id = state.entries[i]
-			if keep_idx[id] == i then
-				local entry = live_map[id]
-				if entry then
-					local marker = "←"
-					if i == state.cursor then
-						marker = "●"
-					elseif i > state.cursor then
-						marker = "→"
-					end
-					local head = entry.name and (marker .. " " .. entry.name) or marker
-					table.insert(choices, { id = tostring(i), label = pane_utils.label(entry, head) })
+			if keep_idx[id] == i and #state.entries > 1 then
+				local marker = "←"
+				if i == state.cursor then
+					marker = "●"
+				elseif i > state.cursor then
+					marker = "→"
+				end
+				local ok, label = pcall(history_label, live_map[id], marker)
+				if ok then
+					table.insert(choices, { id = tostring(i), label = label })
 				end
 			end
 		end

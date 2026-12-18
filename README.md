@@ -76,8 +76,9 @@ Options:
 - `icons`: icon per state, merged with the defaults
   `{ waiting = "▲ ", failed = "✗ ", done = "✓ ", busy = "● ", idle = "○ " }`. Trailing whitespace is
   trimmed; the selector uses the same icons.
-- `scan_interval`: the counts are refreshed at most once per this many
-  seconds (default `1`), so they can lag by that much.
+- `scan_interval`: background scans run at most once every `2` seconds
+  by default. Increase the interval to reduce CPU use with many panes,
+  or set it to `1` for faster status updates and notifications.
 
 Icons can also be overridden per call:
 
@@ -315,7 +316,7 @@ All options are optional.
 | Option          | Default                                                     | Description                                                                                            |
 | --------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `icons`         | `{ waiting = "▲ ", failed = "✗ ", done = "✓ ", busy = "● ", idle = "○ " }` | Icon per state, merged per key. See [status summary](#2-status-summary).                               |
-| `scan_interval` | `1`                                                         | Minimum seconds between background scans. The selector and the jump action always scan afresh.         |
+| `scan_interval` | `2`                                                         | Minimum seconds between background scans. The selector and the jump action always scan afresh.         |
 | `backgrounds`   | `{}`                                                        | Background color per agent name, merged per key. See [background tint](#3-background-tint).            |
 | `notify`        | `true`                                                      | Toast when an unseen agent finishes or starts waiting. See [notifications](#4-notifications-and-jump). |
 | `history_limit` | `100`                                                       | Maximum pane focus transitions kept in navigation history. See [navigation history](#5-navigation-history). |
@@ -347,7 +348,7 @@ Full example:
 ```lua
 agents.setup({
  icons = { idle = "- " },
- scan_interval = 1,
+ scan_interval = 2,
  backgrounds = { claude = "#3b332e", codex = "#2d3838", antigravity = "#2d3346" },
  agents = {
   {

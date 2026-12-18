@@ -36,7 +36,7 @@ M.config = {
 		},
 	},
 	icons = { waiting = "▲ ", failed = "✗ ", done = "✓ ", busy = "● ", idle = "○ " },
-	scan_interval = 1,
+	scan_interval = 2,
 	notify = true,
 	backgrounds = {},
 	history_limit = 100,

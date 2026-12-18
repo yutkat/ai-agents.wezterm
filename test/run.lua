@@ -375,6 +375,7 @@ test("expires reported windows and rejects stale jobs and malformed usage", func
 	local pane = claude_pane(1, "✳ session")
 	pane.info.pid = 42
 	local plugin, wezterm = load_plugin(tab_per_pane({ pane }))
+	plugin.setup({ scan_interval = 1 })
 	local parse = wezterm.json_parse
 	wezterm.json_parse = function(raw)
 		if raw == "usage" then
@@ -443,14 +444,17 @@ test("throttles update-status scans by scan_interval", function()
 	eq(plugin.summary(), "●1", "same second: throttled")
 	now = 101
 	wezterm.emit("update-status")
-	eq(plugin.summary(), "●2", "next second: rescanned")
+	eq(plugin.summary(), "●1", "one second: still throttled")
+	now = 102
+	wezterm.emit("update-status")
+	eq(plugin.summary(), "●2", "two seconds: rescanned")
 
 	plugin.setup({ scan_interval = 5 })
 	windows[1].tabs[2].panes[1].title = "✳ x"
-	now = 105
+	now = 106
 	wezterm.emit("update-status")
 	eq(plugin.summary(), "●2", "within scan_interval = 5")
-	now = 106
+	now = 107
 	wezterm.emit("update-status")
 	eq(plugin.summary(), "✓1 ●1", "after scan_interval = 5 (finished unseen)")
 end)
@@ -571,7 +575,7 @@ test("times visible states independently of title changes and foreground job reu
 	now = now + 3600
 	eq(selector_labels(plugin)[1], "▲ codex  1h  default: ⠙ fix")
 	pane.user_vars.ai_agent_state = "41:done"
-	now = now + 1
+	now = now + plugin.config.scan_interval
 	wezterm.emit("update-status")
 	now = now + 86400
 	eq(selector_labels(plugin)[1], "✓ codex  1d  default: ⠙ fix")
@@ -911,6 +915,32 @@ test("review without a worktree does not launch the editor", function()
 end)
 
 -- Navigation history
+
+test("reads pane details only when building history choices", function()
+	local panes = { claude_pane(1, "one"), claude_pane(2, "two"), claude_pane(3, "unused") }
+	local plugin = load_plugin(tab_per_pane(panes), { ai_agents_history = "3:1,2,1" })
+	local win = fake.window("default", true, panes[1])
+	local reads = 0
+	for _, pane in ipairs(panes) do
+		for _, method in ipairs({ "get_foreground_process_info", "get_title", "get_current_working_dir" }) do
+			local original = pane[method]
+			pane[method] = function(self)
+				reads = reads + 1
+				return original(self)
+			end
+		end
+	end
+
+	plugin.go_back(win, panes[1])
+	plugin.go_forward(win, panes[2])
+	eq(reads, 0, "back and forward")
+	plugin.show_history(win, panes[1])
+	eq(reads, 6, "three reads per distinct history pane")
+	local selector = win.actions[1].action.InputSelector
+	selector.action(win, panes[1], "2")
+	eq(reads, 6, "selecting a pane does not rebuild labels")
+	eq(panes[2].activated, 2, "back and selection")
+end)
 
 test("records focused panes and navigates back and forward across workspaces", function()
 	local p1 = fake.pane({ id = 1, info = fake.process("zsh"), title = "zsh:home", cwd = "/home/u" })
