@@ -85,6 +85,7 @@ return function(deps)
 		local entries = deps.detect.scan()
 		last_scan = os.time()
 		track(entries, last_scan)
+		deps.usage.update(entries, deps.config.agents, last_scan)
 		counts = {}
 		for _, entry in ipairs(entries) do
 			counts[entry.state] = (counts[entry.state] or 0) + 1

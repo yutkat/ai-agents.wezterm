@@ -85,6 +85,43 @@ Icons can also be overridden per call:
 agents.summary({ icons = { idle = "-" } })
 ```
 
+#### Usage and resets
+
+`agents.usage(pane)` returns the most recent usage summary, or an empty
+string when no data is available. Pass the active pane to include its
+context usage. The selector shows each pane's own figures.
+
+```lua
+wezterm.on("update-right-status", function(window, pane)
+ window:set_right_status(agents.summary() .. "  " .. agents.usage(pane))
+end)
+```
+
+For example, `claude 5h:32%(1h20m) 7d:10%(4d03h) │ codex 5h:42% │ ctx:15%`
+shows percentages **used** and time until reset where available. The
+summary takes the highest reported percentage per agent and window
+across open panes. It omits expired windows. The plugin reads local
+reports on each scan and makes no network requests.
+
+For Codex, append the following items at the end of `tui.terminal_title`
+in `config.toml`. The plugin converts the remaining percentages in the
+title to usage. Use `agents.clean_title(title)` in a custom tab formatter
+to remove these fields from the displayed title.
+
+```toml
+[tui]
+terminal_title = ["spinner", "thread-name", "project-name", "context-used", "five-hour-limit", "weekly-limit"]
+```
+
+For other agents, a status line script can set the WezTerm user variable
+`ai_agent_usage` to JSON like the following. The string `pid` must match
+the foreground job as described in [State from hooks](#state-from-hooks).
+Context, individual limits and Unix reset timestamps in seconds are optional.
+
+```json
+{"pid":"1234","context":15,"limits":[{"label":"5h","used":32,"reset":1900000000}]}
+```
+
 ### 3. Background tint
 
 Sets the background color of a pane while it runs a given agent, and

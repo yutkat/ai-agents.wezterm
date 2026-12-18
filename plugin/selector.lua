@@ -39,6 +39,9 @@ return function(deps)
 			local id = tostring(entry.pane:pane_id())
 			by_id[id] = entry
 			local head = tracker.icon_for(entry.state) .. " " .. entry.name .. "  " .. duration(entry.elapsed)
+			if entry.usage and entry.usage ~= "" then
+				head = head .. "  " .. entry.usage
+			end
 			table.insert(choices, { id = id, label = pane_utils.label(entry, head) })
 		end
 		window:perform_action(

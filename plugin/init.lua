@@ -90,7 +90,8 @@ local function load_sibling(name)
 end
 
 local pane_utils = load_sibling("pane.lua")
-local detect = load_sibling("detect.lua")({ config = M.config, pane = pane_utils })
+local usage = load_sibling("usage.lua")
+local detect = load_sibling("detect.lua")({ config = M.config, pane = pane_utils, usage = usage })
 local review = load_sibling("review.lua")({ config = M.config, pane = pane_utils, detect = detect })
 local tint = load_sibling("tint.lua")({ config = M.config })
 local tracker = load_sibling("tracker.lua")({
@@ -98,6 +99,7 @@ local tracker = load_sibling("tracker.lua")({
 	pane = pane_utils,
 	detect = detect,
 	tint = tint,
+	usage = usage,
 })
 local history = load_sibling("history.lua")({
 	config = M.config,
@@ -121,6 +123,8 @@ M.foreground_agent = detect.foreground_agent
 M.review_current = review.current
 M.show_review_selector = review.select
 M.summary = tracker.summary
+M.usage = usage.summary
+M.clean_title = pane_utils.clean_title
 M.show_agent_selector = selector.show_agent_selector
 M.jump_to_attention = selector.jump_to_attention
 M.go_back = history.go_back

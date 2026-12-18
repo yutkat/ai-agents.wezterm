@@ -267,6 +267,86 @@ test("returns an empty summary before any scan or without agents", function()
 	eq(plugin.summary(), "", "summary without agents")
 end)
 
+-- Usage
+
+test("converts Codex limits to used percentages and keeps task and action titles", function()
+	local pane = codex_pane(1, "⠋ Fix login | proj | Context 18% used | 5h 75% left | weekly 0% left")
+	local plugin, wezterm = load_plugin(tab_per_pane({ pane }))
+	wezterm.emit("update-status")
+	eq(plugin.usage(pane), "codex 5h:25% 7d:100% │ ctx:18%")
+	eq(plugin.clean_title(pane.title), "⠋ Fix login | proj")
+	eq(plugin.clean_title("project | weekly check"), "project | weekly check")
+	eq(plugin.summary(), "●1")
+	pane.title = "[ ! ] Action Required | proj | weekly 100% left"
+	local labels = selector_labels(plugin)
+	eq(labels[1], "▲ codex  0s  7d:0%  default: [ ! ] Action Required | proj")
+	eq(plugin.usage(pane), "codex 7d:0%")
+	pane.title = "proj | Context 0% used"
+	selector_labels(plugin)
+	eq(plugin.usage(pane), "ctx:0%")
+	eq(plugin.usage(), "")
+end)
+
+test("combines shared windows once, keeping context and selector usage per pane", function()
+	local a = codex_pane(1, "x | Context 12% used | 5h 80% left | weekly 55% left")
+	local b = codex_pane(2, "y | Context 34% used | 5h 70% left")
+	local windows = tab_per_pane({ a, b })
+	windows[1].tabs[2].title = "manual"
+	local plugin = load_plugin(windows)
+	local labels = selector_labels(plugin)
+	eq(plugin.usage(a), "codex 5h:30% 7d:45% │ ctx:12%")
+	eq(plugin.usage(b), "codex 5h:30% 7d:45% │ ctx:34%")
+	eq(labels[1], "○ codex  0s  5h:20% 7d:45% ctx:12%  default: x")
+	eq(labels[2], "○ codex  0s  5h:30% ctx:34%  default: manual")
+	table.remove(windows[1].tabs, 2)
+	selector_labels(plugin)
+	eq(plugin.usage(b), "codex 5h:20% 7d:45%")
+end)
+
+test("expires reported windows and rejects stale jobs and malformed usage", function()
+	local now = 1000
+	-- selene: allow(incorrect_standard_library_use)
+	os.time = function()
+		return now
+	end
+	local pane = claude_pane(1, "✳ session")
+	pane.info.pid = 42
+	local plugin, wezterm = load_plugin(tab_per_pane({ pane }))
+	local parse = wezterm.json_parse
+	wezterm.json_parse = function(raw)
+		if raw == "usage" then
+			return {
+				pid = "42",
+				context = 21.8,
+				limits = {
+					{ label = "5h", used = 42.3, reset = 5200 },
+					{ label = "7d", used = 0, reset = 181000 },
+					{ label = "bad", used = 500 },
+					{ label = "bad\nlabel", used = 50 },
+					"invalid",
+				},
+			}
+		end
+		return parse(raw)
+	end
+	pane.user_vars.ai_agent_usage = "usage"
+	wezterm.emit("update-status")
+	eq(plugin.usage(pane), "claude 5h:42%(1h10m) 7d:0%(2d02h) │ ctx:22%")
+	now = 5199
+	wezterm.emit("update-status")
+	eq(plugin.usage(), "claude 5h:42%(1m) 7d:0%(2d00h)")
+	now = 5200
+	wezterm.emit("update-status")
+	eq(plugin.usage(), "claude 7d:0%(2d00h)")
+	pane.info.pid = 43
+	selector_labels(plugin)
+	eq(plugin.usage(pane), "")
+	pane.user_vars.ai_agent_usage = "invalid"
+	selector_labels(plugin)
+	eq(plugin.usage(pane), "")
+	eq(plugin.summary(), "○1")
+end)
+
 -- update-status throttling
 
 test("throttles update-status scans by scan_interval", function()

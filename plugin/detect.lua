@@ -89,16 +89,15 @@ return function(deps)
 	local hook_states = { busy = true, waiting = true, done = true, failed = true, interrupted = true }
 
 	-- User variables outlive the foreground process, even across config reloads.
-	local function hook_state(pane, pid)
-		local value = pane:get_user_vars().ai_agent_state or ""
+	local function hook_state(vars, pid)
+		local value = vars.ai_agent_state or ""
 		local owner, state = value:match("^(%d+):(%a+)$")
 		if owner == tostring(pid) and hook_states[state] then
 			return state
 		end
 	end
 
-	local function title_state(pane, agent)
-		local title = pane:get_title() or ""
+	local function title_state(title, agent)
 		if agent.waiting_title and matches_any(title, agent.waiting_title) then
 			return "waiting"
 		end
@@ -116,8 +115,10 @@ return function(deps)
 		if agent == nil then
 			return nil
 		end
-		local state = hook_state(pane, info.pid)
-		local title = title_state(pane, agent)
+		local vars = pane:get_user_vars()
+		local text = pane:get_title() or ""
+		local state = hook_state(vars, info.pid)
+		local title = title_state(text, agent)
 		-- A question can appear mid-turn without firing a permission hook.
 		if state == "busy" and title == "waiting" then
 			state = "waiting"
@@ -126,7 +127,13 @@ return function(deps)
 		if state == "failed" and title == "busy" then
 			state = "busy"
 		end
-		return agent.name, state or title, info.pid
+		local usage
+		if agent.name == "codex" then
+			usage = deps.usage.from_title(text:sub(#pane_utils.clean_title(text) + 1))
+		else
+			usage = deps.usage.from_var(vars.ai_agent_usage, info.pid)
+		end
+		return agent.name, state or title, info.pid, usage
 	end
 
 	local function scan()
@@ -136,7 +143,7 @@ return function(deps)
 			for _, tab in ipairs(mux_win:tabs()) do
 				for _, pane in ipairs(tab:panes()) do
 					local ok, entry = pcall(function()
-						local name, state, pid = pane_state(pane)
+						local name, state, pid, usage = pane_state(pane)
 						if name == nil then
 							return nil
 						end
@@ -144,6 +151,7 @@ return function(deps)
 							pane = pane,
 							workspace = workspace,
 							tab_title = pane_utils.tab_title(tab, pane),
+							usage = usage,
 							name = name,
 							pid = pid,
 							state = state,

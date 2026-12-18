@@ -17,10 +17,20 @@ function M.cwd_basename(pane)
 	return path:gsub("/+$", ""):match("([^/]+)$")
 end
 
+-- Codex appends the configured usage fields after the thread and project.
+function M.clean_title(title)
+	if not title:find(" | ", 1, true) then
+		return title
+	end
+	title = title:gsub(" | weekly %d+%% left$", "")
+	title = title:gsub(" | 5h %d+%% left$", "")
+	return (title:gsub(" | Context %d+%% used$", ""))
+end
+
 function M.tab_title(tab, pane)
 	local title = tab:get_title()
 	if title == nil or title == "" then
-		title = pane:get_title() or ""
+		title = M.clean_title(pane:get_title() or "")
 	end
 	return title
 end
