@@ -126,6 +126,34 @@ test("ignores panes without process information", function()
 	same(states(plugin), {}, "states")
 end)
 
+test("foreground agent follows configured wrappers and uses the agent directory with the job PID", function()
+	local child = fake.process("codex")
+	child.cwd = "/work/repo"
+	local node = fake.process("node", { "node", "/bin/codex.js" }, { [12] = child })
+	local wrapper = fake.process("bash", { "bash", "/bin/agent-run", "codex" }, { [11] = node })
+	wrapper.pid, wrapper.cwd = 10, "/work"
+	local pane = fake.pane({ id = 1, info = wrapper })
+	local plugin = load_plugin(tab_per_pane({ pane }))
+	eq(plugin.foreground_agent(pane), nil, "unknown wrapper")
+	plugin.setup({ wrappers = { ["agent-run"] = true } })
+	same(plugin.foreground_agent(pane), { name = "codex", process = "codex", pid = 10, cwd = "/work/repo" }, "job")
+	pane.info = node
+	eq(plugin.foreground_agent(pane).name, "codex", "npm script")
+	pane.info = fake.process("nvim", { "nvim", "codex" }, { [12] = child })
+	eq(states(plugin)[1], "idle:codex", "descendant is tracked")
+	eq(plugin.foreground_agent(pane), nil, "editor is not a target")
+end)
+
+test("foreground agent respects custom process names", function()
+	local pane = fake.pane({ id = 1, info = fake.process("agy") })
+	local plugin = load_plugin(tab_per_pane({ pane }))
+	eq(plugin.foreground_agent(pane).name, "antigravity")
+	plugin.setup({ agents = { { name = "custom", process = "other" } } })
+	eq(plugin.foreground_agent(pane), nil)
+	pane.info = fake.process("other")
+	eq(plugin.foreground_agent(pane).name, "custom")
+end)
+
 -- Title states
 
 local function claude_pane(id, title)
@@ -641,6 +669,91 @@ test("orders selector entries waiting, done, busy, idle", function()
 		table.insert(ids, choice.id)
 	end
 	eq(table.concat(ids, ","), "3,6,2,5,1,4", "order")
+end)
+
+-- Review
+
+local function review_fixture()
+	local agent = codex_pane(1, "Fix bug")
+	agent.info.pid, agent.info.cwd = 101, "/work/app/sub"
+	local second = claude_pane(2, "Check tests")
+	second.info.pid, second.info.cwd = 102, "/work/app"
+	local editor = fake.pane({ id = 3, info = fake.process("nvim") })
+	local windows = tab_per_pane({ agent, second, editor })
+	local plugin, wezterm = load_plugin(windows)
+	local gui = fake.window("other")
+	local calls = { status = 0 }
+	function wezterm.run_child_process(args)
+		local cmd = table.concat(args, " ")
+		if cmd:find("rev-parse", 1, true) then
+			return true, "/work/app\n"
+		elseif cmd:find("status") then
+			calls.status = calls.status + 1
+			return true, " M file\n?? new\n"
+		elseif cmd:find("--numstat", 1, true) then
+			return true, "8\t3\tfile\n"
+		end
+		error("unexpected command " .. cmd)
+	end
+	plugin.setup({
+		open_review = function(window, root_dir)
+			eq(window, gui)
+			calls.root = root_dir
+			return editor
+		end,
+	})
+	return plugin, wezterm, gui, calls, agent, editor, windows
+end
+
+test("review is on demand, shares stats per worktree and rechecks the selected job", function()
+	local plugin, wezterm, gui, calls, agent, editor = review_fixture()
+	wezterm.emit("update-status")
+	eq(calls.status, 0)
+	eq(plugin.review_current(gui, editor), false)
+	plugin.action.ShowReviewSelector(gui, editor)
+	eq(calls.status, 1)
+	local picker = gui.actions[1].action.InputSelector
+	eq(#picker.choices, 2)
+	eq(picker.choices[1].label, "codex  +8 -3  2 files  ?1  [/work/app]  default: Fix bug")
+	agent.info.pid = 201
+	picker.action(gui, editor, "1")
+	eq(calls.root, nil)
+	picker.action(gui, editor, "2")
+	eq(calls.root, "/work/app")
+end)
+
+test("feedback is limited to the review pane and original agent job", function()
+	local plugin, wezterm, gui, calls, agent, editor, windows = review_fixture()
+	eq(plugin.review_current(gui, agent), true)
+	eq(calls.root, "/work/app")
+	wezterm.emit("user-var-changed", gui, agent, "agent_review_line", "src/a:2")
+	wezterm.emit("user-var-changed", gui, editor, "agent_review_line", "unsafe\n")
+	eq(#gui.actions, 0)
+	wezterm.emit("user-var-changed", gui, editor, "agent_review_line", "src/a:2-4")
+	local prompt = gui.actions[1].action.PromptInputLine
+	prompt.action(gui, editor, nil)
+	eq(agent.pasted, nil)
+	prompt.action(gui, editor, "please\ncheck")
+	eq(agent.pasted, "src/a:2-4 please check")
+	eq(agent.activated, 1)
+	eq(wezterm.active_workspace, "default")
+	agent.info.pid = 333
+	prompt.action(gui, editor, "wrong job")
+	eq(agent.activated, 1)
+	table.remove(windows[1].tabs, 1)
+	prompt.action(gui, editor, "closed")
+	eq(#gui.toasts, 2)
+end)
+
+test("review without a worktree does not launch the editor", function()
+	local plugin, wezterm, gui, calls, agent = review_fixture()
+	wezterm.run_child_process = function()
+		return false, ""
+	end
+	eq(plugin.review_current(gui, agent), true)
+	plugin.show_review_selector(gui, agent)
+	eq(#gui.toasts, 2)
+	eq(calls.root, nil)
 end)
 
 -- Navigation history

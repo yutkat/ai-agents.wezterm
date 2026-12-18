@@ -37,12 +37,19 @@ M.config = {
 	notify = true,
 	backgrounds = {},
 	history_limit = 100,
+	wrappers = {},
 }
 
 function M.setup(opts)
 	opts = opts or {}
 	if opts.agents then
 		M.config.agents = opts.agents
+	end
+	if opts.wrappers then
+		M.config.wrappers = opts.wrappers
+	end
+	if opts.open_review then
+		M.config.open_review = opts.open_review
 	end
 	if opts.icons then
 		for state, icon in pairs(opts.icons) do
@@ -84,6 +91,7 @@ end
 
 local pane_utils = load_sibling("pane.lua")
 local detect = load_sibling("detect.lua")({ config = M.config, pane = pane_utils })
+local review = load_sibling("review.lua")({ config = M.config, pane = pane_utils, detect = detect })
 local tint = load_sibling("tint.lua")({ config = M.config })
 local tracker = load_sibling("tracker.lua")({
 	config = M.config,
@@ -109,6 +117,9 @@ wezterm.on("update-status", function(window, pane)
 	tracker.maybe_scan()
 end)
 
+M.foreground_agent = detect.foreground_agent
+M.review_current = review.current
+M.show_review_selector = review.select
 M.summary = tracker.summary
 M.show_agent_selector = selector.show_agent_selector
 M.jump_to_attention = selector.jump_to_attention
@@ -117,6 +128,8 @@ M.go_forward = history.go_forward
 M.show_history = history.show
 
 M.action = {
+	ReviewCurrent = wezterm.action_callback(M.review_current),
+	ShowReviewSelector = wezterm.action_callback(M.show_review_selector),
 	ShowAgentSelector = wezterm.action_callback(M.show_agent_selector),
 	JumpToAttention = wezterm.action_callback(M.jump_to_attention),
 	GoBack = wezterm.action_callback(M.go_back),

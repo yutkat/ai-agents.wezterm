@@ -14,6 +14,8 @@ tracks each agent's state and shows it where you want it. Inspired by [herdr](ht
    an agent you are not looking at finishes or needs you, and jump to it.
 5. [Navigation history](#5-navigation-history): step back and forward
    across panes, tabs and workspaces, or pick from recent panes.
+6. [Review changes](#6-review-changes) in an agent's Git working tree
+   and send feedback to the original pane.
 
 ## Installation
 
@@ -151,6 +153,44 @@ config.keys = {
 - Also available as functions: `agents.go_back(window, pane)`,
   `agents.go_forward(window, pane)` and `agents.show_history(window, pane)`.
 
+### 6. Review changes
+
+Set `open_review(window, root)` to open your preferred review tool.
+The callback receives a GUI window and the absolute Git working tree root.
+Return a new WezTerm pane to enable feedback, or return nothing when
+launching an external editor.
+
+```lua
+agents.setup({
+ open_review = function(window, root)
+  local _, pane = window:mux_window():spawn_tab({
+   domain = { DomainName = "local" },
+   cwd = root,
+   args = { "lazygit" },
+  })
+  return pane
+ end,
+})
+config.keys = {
+ { key = "d", mods = "ALT", action = agents.action.ReviewCurrent },
+ { key = "g", mods = "ALT|SHIFT", action = agents.action.ShowReviewSelector },
+}
+```
+
+`agents.review_current(window, pane)` returns false if the pane has no
+foreground agent or no callback is configured. Use this in a key callback
+to pass the original key through. `agents.show_review_selector(window, pane)`
+lists foreground agents across workspaces. It runs Git on demand and
+shares counts among agents using the same working tree. File counts include
+all uncommitted changes, `?N` counts untracked files and line counts compare
+tracked files with `HEAD` when available.
+
+To comment from a review pane, set the WezTerm user variable
+`agent_review_line` to a location such as `src/main.lua:12-15`.
+The plugin prompts for a comment and pastes the location and comment into
+the original agent without pressing Enter. It checks the pane and foreground
+PID again before pasting.
+
 ## How agents and states are detected
 
 A pane is an agent pane when its foreground process, or one of its
@@ -163,6 +203,15 @@ codex and antigravity by default):
 - Descendants are checked so agents started by wrapper scripts are found.
 - Panes without process information (e.g. ssh or mux domains) are never
   agent panes.
+
+`agents.foreground_agent(pane)` returns `{ name, process, pid, cwd }` for
+the foreground job, or `nil`. An agent running under an editor can appear
+in the status summary without making the editor a review or input target.
+The plugin recognizes scripts launched by Node, Bun and Bash. For a
+wrapper whose first argument names the agent, set
+`agents.setup({ wrappers = { ["my-wrapper"] = true } })`.
+The PID belongs to the foreground job and the working directory comes
+from the matching agent inside the wrapper.
 
 ### State from hooks
 
@@ -230,6 +279,8 @@ All options are optional.
 | `backgrounds`   | `{}`                                                        | Background color per agent name, merged per key. See [background tint](#3-background-tint).            |
 | `notify`        | `true`                                                      | Toast when an unseen agent finishes or starts waiting. See [notifications](#4-notifications-and-jump). |
 | `history_limit` | `100`                                                       | Maximum pane focus transitions kept in navigation history. See [navigation history](#5-navigation-history). |
+| `wrappers`      | `{}`                                                        | Wrapper names whose first argument identifies the agent. |
+| `open_review`   | unset                                                       | Callback to [review changes](#6-review-changes) in a Git working tree. |
 | `agents`        | claude, codex, antigravity                                  | Agents to detect. Setting this **replaces** the whole list.                                            |
 
 ### Agent entries

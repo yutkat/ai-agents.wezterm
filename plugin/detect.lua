@@ -4,42 +4,73 @@ local wezterm = require("wezterm")
 return function(deps)
 	local pane_utils = deps.pane
 
-	-- Matches the agent's process name against the comm name, executable basename
-	-- and argv[0] of a process, then of its descendants. The executable alone is
-	-- not enough: version-managed installs resolve through symlinks (e.g.
-	-- ~/.local/bin/claude -> .../versions/2.1.199), so only comm and argv[0] keep
-	-- the invoked name. Descendants are checked because wrapper scripts that
-	-- cannot exec (e.g. ones doing post-processing) leave the agent as a child.
+	-- Versioned installs may keep the agent name only in comm or argv[0].
+	local interpreters = { node = true, bun = true, bash = true }
 	local function matches_process(agent, info)
-		local candidates = { info.name, info.executable, info.argv and info.argv[1] }
-		for _, candidate in pairs(candidates) do
-			if pane_utils.basename(candidate) == agent.process then
+		local argv = info.argv or {}
+		local command = pane_utils.basename(argv[1])
+		if
+			pane_utils.basename(info.name) == agent.process
+			or command == agent.process
+			or pane_utils.basename(info.executable) == agent.process
+		then
+			return true
+		end
+		-- Only inspect the script and the first argument of an explicit wrapper.
+		local i = 1
+		if interpreters[command] then
+			i = 2
+			command = pane_utils.basename(argv[i])
+			if command and command:gsub("%.[cm]?js$", "") == agent.process then
 				return true
 			end
 		end
+		return deps.config.wrappers[command] and pane_utils.basename(argv[i + 1]) == agent.process
+	end
+
+	local function matches_tree(agent, info)
+		if matches_process(agent, info) then
+			return true
+		end
 		for _, child in pairs(info.children or {}) do
-			if matches_process(agent, child) then
+			if matches_tree(agent, child) then
 				return true
 			end
 		end
 		return false
 	end
 
-	-- Returns the agent definition matching the pane's foreground process tree,
-	-- or nil. Panes without process information (e.g. ssh/mux domains) have none.
-	local function find_agent(pane)
+	local function find_agent(pane, foreground_only)
 		local ok, info = pcall(function()
 			return pane:get_foreground_process_info()
 		end)
-		if not ok or info == nil then
+		if not ok or not info then
 			return nil
 		end
+		local matches = foreground_only and matches_process or matches_tree
 		for _, agent in ipairs(deps.config.agents) do
-			if matches_process(agent, info) then
-				return agent, info.pid
+			if matches(agent, info) then
+				return agent, info
 			end
 		end
-		return nil
+	end
+
+	-- A launcher and its child can have different working directories.
+	local function agent_cwd(agent, info)
+		for _, child in pairs(info.children or {}) do
+			if matches_process(agent, child) then
+				return agent_cwd(agent, child)
+			end
+		end
+		return info.cwd
+	end
+
+	-- Never treat an editor or shell as an input target just because a child is an agent.
+	local function foreground_agent(pane)
+		local agent, info = find_agent(pane, true)
+		if agent then
+			return { name = agent.name, process = agent.process, pid = info.pid, cwd = agent_cwd(agent, info) }
+		end
 	end
 
 	-- patterns is a Lua pattern or a list of them.
@@ -81,11 +112,11 @@ return function(deps)
 	end
 
 	local function pane_state(pane)
-		local agent, pid = find_agent(pane)
+		local agent, info = find_agent(pane)
 		if agent == nil then
 			return nil
 		end
-		local state = hook_state(pane, pid)
+		local state = hook_state(pane, info.pid)
 		local title = title_state(pane, agent)
 		-- A question can appear mid-turn without firing a permission hook.
 		if state == "busy" and title == "waiting" then
@@ -95,7 +126,7 @@ return function(deps)
 		if state == "failed" and title == "busy" then
 			state = "busy"
 		end
-		return agent.name, state or title, pid
+		return agent.name, state or title, info.pid
 	end
 
 	local function scan()
@@ -130,6 +161,7 @@ return function(deps)
 
 	return {
 		find_agent = find_agent,
+		foreground_agent = foreground_agent,
 		scan = scan,
 	}
 end

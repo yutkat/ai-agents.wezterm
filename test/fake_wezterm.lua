@@ -46,6 +46,16 @@ function M.pane(opts)
 	function pane.activate(self)
 		self.activated = self.activated + 1
 	end
+	function pane.send_paste(self, text)
+		self.pasted = text
+	end
+	function pane.window()
+		return {
+			get_workspace = function()
+				return opts.workspace or "default"
+			end,
+		}
+	end
 	return pane
 end
 
@@ -133,6 +143,9 @@ function M.new(windows, globals)
 	end
 
 	wezterm.action = {
+		PromptInputLine = function(args)
+			return { PromptInputLine = args }
+		end,
 		InputSelector = function(args)
 			return { InputSelector = args }
 		end,
