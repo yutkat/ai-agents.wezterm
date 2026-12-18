@@ -42,10 +42,12 @@ config.keys = {
 }
 ```
 
-Each entry shows the state icon, the agent name, the name of
-the pane's working directory and `workspace: tab title`, e.g.
-`● claude  [proj]  default: Fix bug`. It is also available as a
-function, `agents.show_agent_selector(window, pane)`.
+Each entry shows the state, agent, time in that state, working directory
+and workspace with the tab title (or the pane title if the tab is unnamed).
+For example, `▲ claude  3m  [proj]  default: Fix bug` has been waiting
+for input for three minutes. Time starts when the plugin observes the
+state and resets on config reload. Reopen the selector to refresh it.
+Also available as `agents.show_agent_selector(window, pane)`.
 
 ### 2. Status summary
 

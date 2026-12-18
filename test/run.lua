@@ -356,8 +356,8 @@ test("labels selector entries and jumps to the chosen pane", function()
 	})
 	local labels, window = selector_labels(plugin)
 	same(labels, {
-		[1] = "● claude  [proj]  default: work tab",
-		[2] = "○ codex  other: codex",
+		[1] = "● claude  0s  [proj]  default: work tab",
+		[2] = "○ codex  0s  other: codex",
 	}, "labels")
 
 	local selector = window.actions[1].action.InputSelector
@@ -367,6 +367,38 @@ test("labels selector entries and jumps to the chosen pane", function()
 	eq(idle.activated, 1, "pane activated")
 	selector.action(fake.window("default"), nil, nil, nil)
 	eq(idle.activated, 1, "cancel does nothing")
+end)
+
+test("times visible states independently of title changes and foreground job reuse", function()
+	local now = 100
+	-- selene: allow(incorrect_standard_library_use)
+	os.time = function()
+		return now
+	end
+	local pane = codex_pane(1, "⠋ fix")
+	pane.info.pid = 41
+	local plugin, wezterm = load_plugin(tab_per_pane({ pane }))
+	wezterm.emit("update-status")
+	now = 159
+	pane.title = "⠙ fix"
+	eq(selector_labels(plugin)[1], "● codex  59s  default: ⠙ fix")
+	now = 160
+	eq(selector_labels(plugin)[1], "● codex  1m  default: ⠙ fix")
+	pane.user_vars.ai_agent_state = "41:waiting"
+	eq(selector_labels(plugin)[1], "▲ codex  0s  default: ⠙ fix")
+	now = now + 3600
+	eq(selector_labels(plugin)[1], "▲ codex  1h  default: ⠙ fix")
+	pane.user_vars.ai_agent_state = "41:done"
+	now = now + 1
+	wezterm.emit("update-status")
+	now = now + 86400
+	eq(selector_labels(plugin)[1], "✓ codex  1d  default: ⠙ fix")
+	wezterm.gui_window_list = { fake.window("default", true, pane) }
+	eq(selector_labels(plugin)[1], "○ codex  0s  default: ⠙ fix")
+	now = now + 20
+	pane.title = "fix"
+	pane.info.pid = 42
+	eq(selector_labels(plugin)[1], "○ codex  0s  default: fix")
 end)
 
 test("shows a toast when there are no agents", function()
@@ -483,7 +515,7 @@ test("notifies and marks done when an unseen agent finishes", function()
 	eq(gui.toasts[1].timeout, nil, "no timeout: the notification daemon decides")
 	plugin.setup({ icons = { done = "✓ " } })
 	eq(plugin.summary(), "✓1", "summary counts done")
-	eq(selector_labels(plugin)[1], "✓ claude  default: ✳ x", "selector label")
+	eq(selector_labels(plugin)[1]:match("^✓ claude  %d+s  (.*)$"), "default: ✳ x", "selector label")
 end)
 
 test("does not notify or mark done while the pane is seen", function()

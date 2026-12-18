@@ -1,6 +1,17 @@
 local wezterm = require("wezterm")
 local act = wezterm.action
 
+local function duration(seconds)
+	if seconds < 60 then
+		return seconds .. "s"
+	elseif seconds < 3600 then
+		return math.floor(seconds / 60) .. "m"
+	elseif seconds < 86400 then
+		return math.floor(seconds / 3600) .. "h"
+	end
+	return math.floor(seconds / 86400) .. "d"
+end
+
 -- Interactive agent selector popup and jump-to-attention action.
 return function(deps)
 	local pane_utils = deps.pane
@@ -27,10 +38,8 @@ return function(deps)
 		for _, entry in ipairs(entries) do
 			local id = tostring(entry.pane:pane_id())
 			by_id[id] = entry
-			table.insert(
-				choices,
-				{ id = id, label = pane_utils.label(entry, tracker.icon_for(entry.state) .. " " .. entry.name) }
-			)
+			local head = tracker.icon_for(entry.state) .. " " .. entry.name .. "  " .. duration(entry.elapsed)
+			table.insert(choices, { id = id, label = pane_utils.label(entry, head) })
 		end
 		window:perform_action(
 			act.InputSelector({

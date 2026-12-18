@@ -13,8 +13,7 @@ return function(deps)
 	-- Results of the last scan, read by summary().
 	local counts = {}
 	local last_scan = nil
-	-- Per pane_id from the previous scan: { pid, state, unread, since }. since orders
-	-- transitions for jump_to_attention().
+	-- Keep transition order independent of wall time for jump_to_attention().
 	local tracked = {}
 	local transitions = 0
 
@@ -37,7 +36,7 @@ return function(deps)
 
 	-- Keep raw state separate from unread results so a persistent hook
 	-- value does not re-notify after the pane has been seen.
-	local function track(entries)
+	local function track(entries, now)
 		local seen = pane_utils.seen_panes()
 		local new_tracked = {}
 		for _, entry in ipairs(entries) do
@@ -72,6 +71,10 @@ return function(deps)
 			if entry.state ~= "waiting" and entry.state ~= "busy" then
 				entry.state = current.unread or "idle"
 			end
+			-- Reading a result changes the visible state without changing the hook.
+			current.visible = entry.state
+			current.started_at = prev and prev.visible == entry.state and prev.started_at or now
+			entry.elapsed = math.max(0, now - current.started_at)
 			entry.since = current.since
 			new_tracked[id] = current
 		end
@@ -80,12 +83,12 @@ return function(deps)
 
 	local function scan()
 		local entries = deps.detect.scan()
-		track(entries)
+		last_scan = os.time()
+		track(entries, last_scan)
 		counts = {}
 		for _, entry in ipairs(entries) do
 			counts[entry.state] = (counts[entry.state] or 0) + 1
 		end
-		last_scan = os.time()
 		deps.tint.update(entries)
 		return entries
 	end
