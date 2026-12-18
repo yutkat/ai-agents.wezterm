@@ -38,15 +38,24 @@ local function countdown(seconds)
 	return string.format("%dd%02dh", math.floor(minutes / 1440), math.floor(minutes / 60) % 24)
 end
 
-local function format_limits(limits, now)
-	local labels, parts = {}, {}
-	for label in pairs(limits) do
-		table.insert(labels, label)
+local function ordered_limits(limits)
+	local result = {}
+	for label, limit in pairs(limits) do
+		table.insert(result, { label = label, used = limit.used, reset = limit.reset })
 	end
-	table.sort(labels)
-	for _, label in ipairs(labels) do
-		local limit = limits[label]
-		local text = label .. ":" .. limit.used .. "%"
+	table.sort(result, function(a, b)
+		if a.label == "5h" or b.label == "5h" then
+			return b.label ~= "5h"
+		end
+		return a.label < b.label
+	end)
+	return result
+end
+
+local function format_limits(limits, now)
+	local parts = {}
+	for _, limit in ipairs(ordered_limits(limits)) do
+		local text = limit.label .. ":" .. limit.used .. "%"
 		if limit.reset then
 			text = text .. "(" .. countdown(limit.reset - now) .. ")"
 		end
@@ -75,7 +84,7 @@ local function read_limits(data, shared, now)
 	return limits
 end
 
-local summary, contexts = "", {}
+local reports, contexts = {}, {}
 
 -- Concurrent panes often report the same account. Show the highest
 -- observed use per window once, and keep context usage per pane.
@@ -92,25 +101,40 @@ function M.update(entries, agents, now)
 			entry.usage = format_limits(limits, now)
 			if context then
 				local text = "ctx:" .. context .. "%"
-				contexts[entry.pane:pane_id()] = text
+				contexts[entry.pane:pane_id()] = context
 				entry.usage = entry.usage == "" and text or entry.usage .. " " .. text
 			end
 		end
 	end
-	local parts = {}
+	reports = {}
 	for _, agent in ipairs(agents) do
 		local limits = by_agent[agent.name]
 		if limits and next(limits) then
-			table.insert(parts, agent.name .. " " .. format_limits(limits, now))
+			table.insert(reports, { name = agent.name, icon = agent.icon, limits = limits })
 		end
 	end
-	summary = table.concat(parts, " │ ")
+end
+
+-- Give custom formatters a snapshot they can reorder without affecting the cache.
+function M.data(pane)
+	local agents = {}
+	for _, report in ipairs(reports) do
+		table.insert(agents, { name = report.name, icon = report.icon, limits = ordered_limits(report.limits) })
+	end
+	return { agents = agents, context = pane and contexts[pane:pane_id()] }
 end
 
 function M.summary(pane)
-	local context = pane and contexts[pane:pane_id()]
-	if context then
-		return summary == "" and context or summary .. " │ " .. context
+	local data = M.data(pane)
+	local parts = {}
+	for _, agent in ipairs(data.agents) do
+		local prefix = agent.icon or (agent.name .. " ")
+		table.insert(parts, prefix .. agent.limits[1].used .. "%")
+	end
+	local summary = table.concat(parts, " ")
+	if data.context then
+		local text = "ctx:" .. data.context .. "%"
+		return summary == "" and text or summary .. " │ " .. text
 	end
 	return summary
 end

@@ -6,6 +6,7 @@ M.config = {
 	agents = {
 		{
 			name = "claude",
+			icon = "",
 			process = "claude",
 			-- Title prefix while working: a spinner, or > in the alternate mode
 			-- (✳ / * when idle). Multibyte characters cannot go in a [] class.
@@ -13,6 +14,7 @@ M.config = {
 		},
 		{
 			name = "codex",
+			icon = "",
 			process = "codex",
 			-- With [tui] terminal_title including "spinner"/"activity" and
 			-- tui.animations on: a braille spinner frame while working, and
@@ -26,6 +28,7 @@ M.config = {
 			-- window title script that prefixes "⠋ " while working and "? " while
 			-- authenticating (see README).
 			name = "antigravity",
+			icon = "✦",
 			process = "agy",
 			busy_title = "^⠋ ",
 			waiting_title = "^%? ",
@@ -124,6 +127,7 @@ M.review_current = review.current
 M.show_review_selector = review.select
 M.summary = tracker.summary
 M.usage = usage.summary
+M.usage_data = usage.data
 M.clean_title = pane_utils.clean_title
 M.show_agent_selector = selector.show_agent_selector
 M.jump_to_attention = selector.jump_to_attention

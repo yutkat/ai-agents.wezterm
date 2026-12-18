@@ -87,21 +87,23 @@ agents.summary({ icons = { idle = "-" } })
 
 #### Usage and resets
 
-`agents.usage(pane)` returns the most recent usage summary, or an empty
-string when no data is available. Pass the active pane to include its
-context usage. The selector shows each pane's own figures.
+`agents.usage()` shows one percentage **used** per agent, e.g. `34% 20% ✦6%`.
+It prefers the 5-hour window and takes the highest reported usage across
+open panes. Claude and OpenAI icons require Nerd Fonts 3.5 or later.
+Pass a pane to include its context usage. The selector keeps all windows
+and reset countdowns.
 
 ```lua
 wezterm.on("update-right-status", function(window, pane)
- window:set_right_status(agents.summary() .. "  " .. agents.usage(pane))
+ window:set_right_status(agents.usage(pane))
 end)
 ```
 
-For example, `claude 5h:32%(1h20m) 7d:10%(4d03h) │ codex 5h:42% │ ctx:15%`
-shows percentages **used** and time until reset where available. The
-summary takes the highest reported percentage per agent and window
-across open panes. It omits expired windows. The plugin reads local
-reports on each scan and makes no network requests.
+`agents.usage_data(pane)` returns a snapshot for custom formatting.
+`context` is the optional pane percentage. `agents` follows configuration
+order and contains `{ name, icon, limits }` entries. Each `limits` list
+contains `{ label, used, reset }` in display order, with expired windows
+omitted. All data comes from local reports.
 
 For Codex, append the following items at the end of `tui.terminal_title`
 in `config.toml`. The plugin converts the remaining percentages in the
@@ -325,6 +327,7 @@ All options are optional.
 | Field           | Description                                                                                                               |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `name`          | Shown in the selector; key for `backgrounds`.                                                                             |
+| `icon`          | Optional usage icon. Falls back to the agent name.                                                                     |
 | `process`       | Process name to match (see [detection](#how-agents-and-states-are-detected)).                                             |
 | `waiting_title` | Optional Lua pattern or list of patterns; a match on the pane title means waiting. Checked first.                         |
 | `failed_title`  | Optional Lua pattern or list of patterns matching a failure.                                                             |

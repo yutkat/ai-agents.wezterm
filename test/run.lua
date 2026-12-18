@@ -273,18 +273,29 @@ test("converts Codex limits to used percentages and keeps task and action titles
 	local pane = codex_pane(1, "⠋ Fix login | proj | Context 18% used | 5h 75% left | weekly 0% left")
 	local plugin, wezterm = load_plugin(tab_per_pane({ pane }))
 	wezterm.emit("update-status")
-	eq(plugin.usage(pane), "codex 5h:25% 7d:100% │ ctx:18%")
+	eq(plugin.usage(pane), "25% │ ctx:18%")
+	local data = plugin.usage_data(pane)
+	eq(data.context, 18)
+	eq(data.agents[1].name, "codex")
+	eq(data.agents[1].icon, "")
+	same(data.agents[1].limits[1], { label = "5h", used = 25 }, "primary")
+	same(data.agents[1].limits[2], { label = "7d", used = 100 }, "weekly")
+	data.agents[1].limits[1].used = 99
+	eq(plugin.usage(), "25%", "custom formatters cannot change the cached limits")
 	eq(plugin.clean_title(pane.title), "⠋ Fix login | proj")
 	eq(plugin.clean_title("project | weekly check"), "project | weekly check")
 	eq(plugin.summary(), "●1")
 	pane.title = "[ ! ] Action Required | proj | weekly 100% left"
 	local labels = selector_labels(plugin)
 	eq(labels[1], "▲ codex  0s  7d:0%  default: [ ! ] Action Required | proj")
-	eq(plugin.usage(pane), "codex 7d:0%")
+	eq(plugin.usage(pane), "0%")
 	pane.title = "proj | Context 0% used"
 	selector_labels(plugin)
 	eq(plugin.usage(pane), "ctx:0%")
 	eq(plugin.usage(), "")
+	eq(#plugin.usage_data().agents, 0)
+	eq(plugin.usage_data(pane).context, 0)
+	eq(plugin.usage_data().context, nil)
 end)
 
 test("combines shared windows once, keeping context and selector usage per pane", function()
@@ -294,13 +305,42 @@ test("combines shared windows once, keeping context and selector usage per pane"
 	windows[1].tabs[2].title = "manual"
 	local plugin = load_plugin(windows)
 	local labels = selector_labels(plugin)
-	eq(plugin.usage(a), "codex 5h:30% 7d:45% │ ctx:12%")
-	eq(plugin.usage(b), "codex 5h:30% 7d:45% │ ctx:34%")
+	eq(plugin.usage(a), "30% │ ctx:12%")
+	eq(plugin.usage(b), "30% │ ctx:34%")
+	eq(#plugin.usage_data().agents, 1)
+	eq(plugin.usage_data().agents[1].limits[2].used, 45)
 	eq(labels[1], "○ codex  0s  5h:20% 7d:45% ctx:12%  default: x")
 	eq(labels[2], "○ codex  0s  5h:30% ctx:34%  default: manual")
 	table.remove(windows[1].tabs, 2)
 	selector_labels(plugin)
-	eq(plugin.usage(b), "codex 5h:20% 7d:45%")
+	eq(plugin.usage(b), "20%")
+end)
+
+test("orders usage by configured agent and prefers 5h over earlier labels", function()
+	local agy = fake.pane({ id = 1, info = fake.process("agy") })
+	local codex = codex_pane(2, "x | 5h 80% left")
+	local claude = claude_pane(3, "session")
+	local plugin, wezterm = load_plugin(tab_per_pane({ agy, codex, claude }))
+	eq(#plugin.usage_data().agents, 0)
+	agy.info.pid, claude.info.pid = 11, 12
+	agy.user_vars.ai_agent_usage, claude.user_vars.ai_agent_usage = "agy", "claude"
+	local parse = wezterm.json_parse
+	wezterm.json_parse = function(raw)
+		if raw == "agy" then
+			return { pid = "11", limits = { { label = "gemini-weekly", used = 6 } } }
+		elseif raw == "claude" then
+			return { pid = "12", limits = { { label = "1h", used = 55 }, { label = "5h", used = 34 } } }
+		end
+		return parse(raw)
+	end
+	wezterm.emit("update-status")
+	eq(plugin.usage(), "34% 20% ✦6%")
+	eq(plugin.usage_data().agents[1].limits[2].label, "1h")
+	plugin.setup({
+		agents = { { name = "custom", process = "agy" }, { name = "codex", process = "codex", icon = "X" } },
+	})
+	selector_labels(plugin)
+	eq(plugin.usage(), "custom 6% X20%")
 end)
 
 test("expires reported windows and rejects stale jobs and malformed usage", function()
@@ -331,16 +371,24 @@ test("expires reported windows and rejects stale jobs and malformed usage", func
 	end
 	pane.user_vars.ai_agent_usage = "usage"
 	wezterm.emit("update-status")
-	eq(plugin.usage(pane), "claude 5h:42%(1h10m) 7d:0%(2d02h) │ ctx:22%")
+	eq(plugin.usage(pane), "42% │ ctx:22%")
+	local limits = plugin.usage_data().agents[1].limits
+	eq(#limits, 2)
+	same(limits[1], { label = "5h", used = 42, reset = 5200 }, "reported limit")
+	eq(selector_labels(plugin)[1], "○ claude  0s  5h:42%(1h10m) 7d:0%(2d02h) ctx:22%  default: ✳ session")
 	now = 5199
 	wezterm.emit("update-status")
-	eq(plugin.usage(), "claude 5h:42%(1m) 7d:0%(2d00h)")
+	eq(plugin.usage(), "42%")
+	eq(selector_labels(plugin)[1], "○ claude  1h  5h:42%(1m) 7d:0%(2d00h) ctx:22%  default: ✳ session")
 	now = 5200
 	wezterm.emit("update-status")
-	eq(plugin.usage(), "claude 7d:0%(2d00h)")
+	eq(plugin.usage(), "0%")
+	eq(#plugin.usage_data().agents[1].limits, 1)
+	eq(plugin.usage_data().agents[1].limits[1].reset, 181000)
 	pane.info.pid = 43
 	selector_labels(plugin)
 	eq(plugin.usage(pane), "")
+	eq(#plugin.usage_data(pane).agents, 0)
 	pane.user_vars.ai_agent_usage = "invalid"
 	selector_labels(plugin)
 	eq(plugin.usage(pane), "")
