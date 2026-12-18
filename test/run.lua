@@ -54,8 +54,8 @@ local function tab_per_pane(panes)
 end
 
 -- Distinct icons so the selector label reveals each pane's state.
-local STATE_ICONS = { waiting = "W ", done = "D ", busy = "B ", idle = "I " }
-local STATE_BY_ICON = { W = "waiting", D = "done", B = "busy", I = "idle" }
+local STATE_ICONS = { waiting = "W ", failed = "F ", done = "D ", busy = "B ", idle = "I " }
+local STATE_BY_ICON = { W = "waiting", F = "failed", D = "done", B = "busy", I = "idle" }
 
 -- Runs a fresh scan through the selector; returns pane_id -> "state:name".
 local function states(plugin)
@@ -181,7 +181,7 @@ test("reads the antigravity title script's prefixes", function()
 	same(states(plugin), {
 		[1] = "busy:antigravity",
 		[2] = "waiting:antigravity",
-		[3] = "idle:antigravity",
+		[3] = "failed:antigravity",
 		[4] = "idle:antigravity",
 	}, "states")
 end)
@@ -393,6 +393,83 @@ local function toast_messages(window)
 	end
 	return table.concat(messages, " | ")
 end
+
+test("tracks permission requests and completion across a wrapper without title changes", function()
+	local pane = claude_pane(1, "plain")
+	pane.info = fake.process("bash", nil, { [42] = pane.info })
+	pane.info.pid = 41
+	local plugin, wezterm = load_plugin(tab_per_pane({ pane }))
+	local gui = focus(wezterm)
+	pane.user_vars.ai_agent_state = "41:busy"
+	eq(states(plugin)[1], "busy:claude")
+	pane.user_vars.ai_agent_state = "41:waiting"
+	eq(states(plugin)[1], "waiting:claude")
+	pane.user_vars.ai_agent_state = "41:done"
+	eq(states(plugin)[1], "done:claude")
+	eq(states(plugin)[1], "done:claude")
+	gui.pane = pane
+	eq(states(plugin)[1], "idle:claude")
+	gui.focused = false
+	eq(states(plugin)[1], "idle:claude")
+	eq(toast_messages(gui), "claude needs you  default: plain | claude finished  default: plain")
+end)
+
+test("falls back to titles for malformed reports and new foreground jobs", function()
+	local pane = claude_pane(1, "◐ task")
+	pane.info.pid = 42
+	local plugin, wezterm = load_plugin(tab_per_pane({ pane }))
+	local gui = focus(wezterm)
+	for _, value in ipairs({ "bad", "42:unknown", "1:waiting" }) do
+		pane.user_vars.ai_agent_state = value
+		eq(states(plugin)[1], "busy:claude")
+	end
+	pane.user_vars.ai_agent_state = "42:busy"
+	pane.title = "✳ task"
+	eq(states(plugin)[1], "busy:claude")
+	pane.info.pid = 43
+	eq(states(plugin)[1], "idle:claude")
+	eq(#gui.toasts, 0)
+end)
+
+test("keeps mid-turn questions visible and does not report interruptions as completion", function()
+	local pane = codex_pane(1, "⠋ working")
+	pane.info.pid = 42
+	local plugin, wezterm = load_plugin(tab_per_pane({ pane }))
+	local gui = focus(wezterm)
+	pane.user_vars.ai_agent_state = "42:failed"
+	eq(states(plugin)[1], "busy:codex", "retry in progress")
+	pane.user_vars.ai_agent_state = "42:busy"
+	pane.title = "[ ! ] Action Required"
+	eq(states(plugin)[1], "waiting:codex")
+	pane.title = "⠋ working"
+	eq(states(plugin)[1], "busy:codex")
+	pane.user_vars.ai_agent_state = "42:interrupted"
+	eq(states(plugin)[1], "idle:codex")
+	eq(#gui.toasts, 1, "only the question notified")
+end)
+
+test("jumps to unread failures after waiting and before done", function()
+	local pane = claude_pane(1, "plain")
+	pane.info.pid = 42
+	local asking = codex_pane(2, "[ ! ] Action Required")
+	local finished = claude_pane(3, "◐ x")
+	local plugin, wezterm = load_plugin(tab_per_pane({ pane, asking, finished }))
+	local gui = focus(wezterm)
+	wezterm.emit("update-status")
+	pane.user_vars.ai_agent_state = "42:failed"
+	finished.title = "✳ x"
+	plugin.jump_to_attention(gui, nil)
+	eq(plugin.summary(), "▲1 ✗1 ✓1")
+	eq(asking.activated, 1)
+	asking.title = "idle"
+	plugin.jump_to_attention(gui, nil)
+	eq(pane.activated, 1)
+	gui.pane = pane
+	plugin.jump_to_attention(gui, nil)
+	eq(finished.activated, 1)
+	eq(plugin.summary(), "✓1 ○2")
+	eq(toast_messages(gui), "claude failed  default: plain | claude finished  default: ✳ x")
+end)
 
 test("notifies and marks done when an unseen agent finishes", function()
 	local pane = claude_pane(1, "◐ x")

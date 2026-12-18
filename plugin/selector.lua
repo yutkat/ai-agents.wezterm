@@ -50,12 +50,12 @@ return function(deps)
 		)
 	end
 
-	-- Activates the agent pane needing attention: waiting first, then done; the
+	-- Activates the agent pane needing attention: waiting, failed, then done; the
 	-- earliest transition first among equals.
 	local function jump_to_attention(window, pane)
 		local best = nil
 		for _, entry in ipairs(tracker.scan()) do
-			if entry.state == "waiting" or entry.state == "done" then
+			if entry.state == "waiting" or entry.state == "failed" or entry.state == "done" then
 				if
 					best == nil
 					or tracker.RANK[entry.state] < tracker.RANK[best.state]

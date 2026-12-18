@@ -17,6 +17,7 @@ function M.pane(opts)
 		id = opts.id,
 		title = opts.title or "",
 		info = opts.info,
+		user_vars = {},
 		cwd = opts.cwd,
 		injected = {},
 		activated = 0,
@@ -26,6 +27,9 @@ function M.pane(opts)
 	end
 	function pane.get_title(self)
 		return self.title
+	end
+	function pane.get_user_vars(self)
+		return self.user_vars
 	end
 	function pane.get_foreground_process_info(self)
 		return self.info

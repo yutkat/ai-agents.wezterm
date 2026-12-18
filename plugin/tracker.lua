@@ -1,8 +1,6 @@
 local wezterm = require("wezterm")
 
--- Display order of states in summary() and the selector. "done" is an idle
--- agent that finished while its pane was not seen.
-local STATES = { "waiting", "done", "busy", "idle" }
+local STATES = { "waiting", "failed", "done", "busy", "idle" }
 local RANK = {}
 for i, state in ipairs(STATES) do
 	RANK[state] = i
@@ -15,7 +13,7 @@ return function(deps)
 	-- Results of the last scan, read by summary().
 	local counts = {}
 	local last_scan = nil
-	-- Per pane_id from the previous scan: { state, unread, since }. since orders
+	-- Per pane_id from the previous scan: { pid, state, unread, since }. since orders
 	-- transitions for jump_to_attention().
 	local tracked = {}
 	local transitions = 0
@@ -37,36 +35,42 @@ return function(deps)
 		end)
 	end
 
-	-- Compares each entry's state with the previous scan: busy -> idle is
-	-- "finished" and anything -> waiting "needs you", notified unless the pane is
-	-- seen. A pane that finished unseen stays "done" until it is seen or leaves
-	-- idle. Panes new to the scan (e.g. right after loading) never notify.
+	-- Keep raw state separate from unread results so a persistent hook
+	-- value does not re-notify after the pane has been seen.
 	local function track(entries)
 		local seen = pane_utils.seen_panes()
 		local new_tracked = {}
 		for _, entry in ipairs(entries) do
 			local id = entry.pane:pane_id()
 			local prev = tracked[id]
-			local current = { state = entry.state, unread = prev and prev.unread, since = prev and prev.since }
+			if prev and prev.pid ~= entry.pid then
+				prev = nil
+			end
+			local current =
+				{ pid = entry.pid, state = entry.state, unread = prev and prev.unread, since = prev and prev.since }
 			local event = nil
 			if prev == nil or prev.state ~= entry.state then
 				transitions = transitions + 1
 				current.since = transitions
-				if prev and entry.state == "waiting" then
+				current.unread = nil
+				if entry.state == "waiting" then
 					event = "needs you"
-				elseif prev and prev.state == "busy" and entry.state == "idle" then
+				elseif entry.state == "failed" then
+					event = "failed"
+					current.unread = "failed"
+				elseif prev and (entry.state == "done" or (prev.state == "busy" and entry.state == "idle")) then
 					event = "finished"
-					current.unread = true
+					current.unread = "done"
 				end
 			end
-			if seen[id] or entry.state ~= "idle" then
-				current.unread = false
+			if seen[id] then
+				current.unread = nil
 			end
-			if event and not seen[id] and deps.config.notify then
+			if prev and event and not seen[id] and deps.config.notify then
 				notify(pane_utils.label(entry, entry.name .. " " .. event))
 			end
-			if current.unread then
-				entry.state = "done"
+			if entry.state ~= "waiting" and entry.state ~= "busy" then
+				entry.state = current.unread or "idle"
 			end
 			entry.since = current.since
 			new_tracked[id] = current

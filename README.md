@@ -2,13 +2,12 @@
 
 A WezTerm plugin for keeping track of panes that run AI coding agents
 (Claude Code, Codex, Antigravity CLI, ...) across all workspaces. It detects agent panes,
-tracks whether each agent is busy, idle or waiting for you, and shows
-that where you want it. Inspired by [herdr](https://herdr.dev/).
+tracks each agent's state and shows it where you want it. Inspired by [herdr](https://herdr.dev/).
 
 1. [Agent selector](#1-agent-selector): a popup listing every agent pane;
    pick one to jump to it.
 2. [Status summary](#2-status-summary): show how many agents are
-   waiting, busy and idle in the status bar.
+   waiting, failed, done, busy and idle in the status bar.
 3. [Background tint](#3-background-tint): color the background of panes
    while an agent runs in them.
 4. [Notifications and jump](#4-notifications-and-jump): get a toast when
@@ -32,7 +31,7 @@ below are opt-in. `agents.setup({ ... })` is optional (see the
 ### 1. Agent selector
 
 Opens a fuzzy popup that lists every agent pane in all workspaces,
-ordered waiting, done, busy, idle. Choosing an entry activates that
+ordered waiting, failed, done, busy, idle. Choosing an entry activates that
 pane, switching workspace if needed.
 The list is built from a fresh scan each time it opens; with no agent
 panes, a toast says so.
@@ -63,6 +62,7 @@ end)
 | Icon | State                                                                                      |
 | ---- | ------------------------------------------------------------------------------------------ |
 | `▲`  | waiting for you (Codex's "Action Required")                                                |
+| `✗`  | failed while you were not looking                                                         |
 | `✓`  | done: finished while you were not looking (see [notifications](#4-notifications-and-jump)) |
 | `●`  | busy                                                                                       |
 | `○`  | idle, or the state is unknown (see [limits](#state-from-the-title))                        |
@@ -70,7 +70,7 @@ end)
 Options:
 
 - `icons`: icon per state, merged with the defaults
-  `{ waiting = "▲ ", done = "✓ ", busy = "● ", idle = "○ " }`. Trailing whitespace is
+  `{ waiting = "▲ ", failed = "✗ ", done = "✓ ", busy = "● ", idle = "○ " }`. Trailing whitespace is
   trimmed; the selector uses the same icons.
 - `scan_interval`: the counts are refreshed at most once per this many
   seconds (default `1`), so they can lag by that much.
@@ -103,13 +103,13 @@ agents.setup({
 ### 4. Notifications and jump
 
 Each scan compares every agent's state with the previous one. When an
-agent finishes (busy → idle) or starts waiting for you, and its pane is
+agent finishes, fails or starts waiting for you, and its pane is
 not the active pane of a focused window, a toast like
 `claude finished  [proj]  default: Fix bug` appears.
 
-A pane that finished unseen is shown as done (`✓`) until you look at it
-or it gets busy again. `agents.action.JumpToAttention` activates the
-pane that needs you most: waiting first, then done, the earliest first
+Unread results show as done (`✓`) or failed (`✗`) until you look at the
+pane or it gets busy again. `agents.action.JumpToAttention` activates the
+pane that needs you most: waiting first, then failed, then done, earliest first
 among equals. With nothing to jump to, a toast says so.
 
 ```lua
@@ -122,8 +122,7 @@ config.keys = {
   is still tracked.
 - Toasts and done lag by up to `scan_interval`. Agents already running
   when the config loads do not notify until their state changes.
-- Claude Code cannot report waiting through its title, so a permission
-  prompt shows as "finished".
+- Without a hook, a Claude Code permission prompt can look like completion.
 - It is also available as a function,
   `agents.jump_to_attention(window, pane)`.
 
@@ -163,10 +162,32 @@ codex and antigravity by default):
 - Panes without process information (e.g. ssh or mux domains) are never
   agent panes.
 
+### State from hooks
+
+An agent hook can set the WezTerm user variable `ai_agent_state` to
+`<pid>:<state>`. Use the foreground process group leader's PID (on Unix,
+usually the shell wrapper that starts the agent). Reports for other PIDs
+and unknown states are ignored. Process detection still applies.
+
+For example, export `WEZTERM_AGENT_PID=$$` and `WEZTERM_AGENT_TTY=$(tty)`
+in a wrapper that runs the agent and waits for it. A permission hook can
+then write:
+
+```sh
+printf '\033]1337;SetUserVar=ai_agent_state=%s\007' \
+  "$(printf '%s:waiting' "$WEZTERM_AGENT_PID" | base64)" > "$WEZTERM_AGENT_TTY"
+```
+
+Report `busy` on prompt submission and when work resumes, `waiting` for
+input, `done` on completion, `failed` on error, or `interrupted` on cancel
+(idle without a completion toast). Reports persist until replaced. A
+waiting title overrides `busy`, and a busy title delays `failed` while a
+model request is being retried.
+
 ### State from the title
 
-The state comes only from the pane title, matched against the agent's
-`waiting_title`, then `busy_title`; anything else is idle.
+Without a valid report, the plugin checks `waiting_title`, `failed_title`,
+then `busy_title`. Everything else is idle.
 
 - Claude Code prefixes its title with `◐` / `◑` while working (`>` in
   its alternate mode); its idle prefixes `✳` / `*` count as idle.
@@ -178,9 +199,8 @@ The state comes only from the pane title, matched against the agent's
   `tui.animations = true` for the spinner.
 
 - The Antigravity CLI (`agy`) sets no title by itself. Its patterns expect
-  a custom window title script whose output starts with `⠋` while working
-  and `?` while authenticating (waiting); without one it always shows as
-  idle. For example:
+  a custom window title script whose output starts with `⠋` while working,
+  `?` while authenticating (waiting) and `!` on failure. For example:
 
   ```sh
   #!/usr/bin/env bash
@@ -195,10 +215,7 @@ The state comes only from the pane title, matched against the agent's
   '
   ```
 
-- Agents without title patterns are always idle.
-
-- Under tmux (the title is static) or with titles disabled, every agent
-  shows as idle.
+- Without hooks, missing title patterns or a static title usually mean idle.
 
 ## Configuration reference
 
@@ -206,7 +223,7 @@ All options are optional.
 
 | Option          | Default                                                     | Description                                                                                            |
 | --------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `icons`         | `{ waiting = "▲ ", done = "✓ ", busy = "● ", idle = "○ " }` | Icon per state, merged per key. See [status summary](#2-status-summary).                               |
+| `icons`         | `{ waiting = "▲ ", failed = "✗ ", done = "✓ ", busy = "● ", idle = "○ " }` | Icon per state, merged per key. See [status summary](#2-status-summary).                               |
 | `scan_interval` | `1`                                                         | Minimum seconds between background scans. The selector and the jump action always scan afresh.         |
 | `backgrounds`   | `{}`                                                        | Background color per agent name, merged per key. See [background tint](#3-background-tint).            |
 | `notify`        | `true`                                                      | Toast when an unseen agent finishes or starts waiting. See [notifications](#4-notifications-and-jump). |
@@ -220,13 +237,14 @@ All options are optional.
 | `name`          | Shown in the selector; key for `backgrounds`.                                                                             |
 | `process`       | Process name to match (see [detection](#how-agents-and-states-are-detected)).                                             |
 | `waiting_title` | Optional Lua pattern or list of patterns; a match on the pane title means waiting. Checked first.                         |
+| `failed_title`  | Optional Lua pattern or list of patterns matching a failure.                                                             |
 | `busy_title`    | Optional Lua pattern or list of patterns; checked after `waiting_title`, a match means busy. Otherwise the agent is idle. |
 
 Lua patterns work on bytes, so put multibyte characters such as `◐` in
 separate patterns rather than inside a `[]` class.
 
 To track other agents, add them to `agents`. They are detected and
-counted, but show as idle unless given `busy_title` / `waiting_title`.
+counted, but need title patterns or hooks to show activity.
 Setting `agents` replaces the defaults, so copy the claude, codex and
 antigravity entries from [`plugin/init.lua`](plugin/init.lua) to keep them.
 

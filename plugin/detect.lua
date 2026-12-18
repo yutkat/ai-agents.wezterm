@@ -36,7 +36,7 @@ return function(deps)
 		end
 		for _, agent in ipairs(deps.config.agents) do
 			if matches_process(agent, info) then
-				return agent
+				return agent, info.pid
 			end
 		end
 		return nil
@@ -55,12 +55,24 @@ return function(deps)
 		return false
 	end
 
-	-- The state comes from the title prefix only. Anything else (an idle prefix,
-	-- titles disabled, tmux, or an agent without title patterns) means idle.
+	local hook_states = { busy = true, waiting = true, done = true, failed = true, interrupted = true }
+
+	-- User variables outlive the foreground process, even across config reloads.
+	local function hook_state(pane, pid)
+		local value = pane:get_user_vars().ai_agent_state or ""
+		local owner, state = value:match("^(%d+):(%a+)$")
+		if owner == tostring(pid) and hook_states[state] then
+			return state
+		end
+	end
+
 	local function title_state(pane, agent)
 		local title = pane:get_title() or ""
 		if agent.waiting_title and matches_any(title, agent.waiting_title) then
 			return "waiting"
+		end
+		if agent.failed_title and matches_any(title, agent.failed_title) then
+			return "failed"
 		end
 		if agent.busy_title and matches_any(title, agent.busy_title) then
 			return "busy"
@@ -69,11 +81,21 @@ return function(deps)
 	end
 
 	local function pane_state(pane)
-		local agent = find_agent(pane)
+		local agent, pid = find_agent(pane)
 		if agent == nil then
 			return nil
 		end
-		return agent.name, title_state(pane, agent)
+		local state = hook_state(pane, pid)
+		local title = title_state(pane, agent)
+		-- A question can appear mid-turn without firing a permission hook.
+		if state == "busy" and title == "waiting" then
+			state = "waiting"
+		end
+		-- A failed model request can be retried within the same turn.
+		if state == "failed" and title == "busy" then
+			state = "busy"
+		end
+		return agent.name, state or title, pid
 	end
 
 	local function scan()
@@ -83,7 +105,7 @@ return function(deps)
 			for _, tab in ipairs(mux_win:tabs()) do
 				for _, pane in ipairs(tab:panes()) do
 					local ok, entry = pcall(function()
-						local name, state = pane_state(pane)
+						local name, state, pid = pane_state(pane)
 						if name == nil then
 							return nil
 						end
@@ -92,6 +114,7 @@ return function(deps)
 							workspace = workspace,
 							tab_title = pane_utils.tab_title(tab, pane),
 							name = name,
+							pid = pid,
 							state = state,
 							dir = pane_utils.cwd_basename(pane),
 						}
