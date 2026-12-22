@@ -34,6 +34,7 @@ M.config = {
 			waiting_title = "^%? ",
 			failed_title = "^! ",
 		},
+		{ name = "rovo", process = "rovo", process_aliases = { atlassian_cli_rovodev = true } },
 	},
 	icons = { waiting = "▲ ", failed = "✗ ", done = "✓ ", busy = "● ", idle = "○ " },
 	scan_interval = 2,

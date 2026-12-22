@@ -115,6 +115,31 @@ test("detects the Antigravity CLI by its agy command", function()
 	same(states(plugin), { [1] = "idle:antigravity" }, "states")
 end)
 
+test("detects Rovo CLI and its running binary as one agent", function()
+	local plugin, wezterm = load_plugin(tab_per_pane({
+		fake.pane({ id = 1, info = fake.process("rovo") }),
+		fake.pane({ id = 2, info = fake.process("atlassian_cli_rovodev") }),
+		fake.pane({ id = 3, info = fake.process("acli", { "acli", "jira" }) }),
+		fake.pane({ id = 4, info = fake.process("nvim", { "nvim", "atlassian_cli_rovodev" }) }),
+		fake.pane({ id = 5, info = fake.process("rovo-helper") }),
+	}))
+	same(states(plugin), { [1] = "idle:rovo", [2] = "idle:rovo" }, "states")
+	wezterm.emit("update-status")
+	eq(plugin.usage(), "rovo --%")
+end)
+
+test("uses the Rovo launcher PID and the running binary's directory", function()
+	local child = fake.process("atlassian_cli_rovodev")
+	child.pid, child.cwd = 11, "/work/repo"
+	local launcher = fake.process("rovo", nil, { [11] = child })
+	launcher.pid, launcher.cwd = 10, "/work"
+	local pane = fake.pane({ id = 1, info = launcher })
+	local plugin = load_plugin(tab_per_pane({ pane }))
+	same(plugin.foreground_agent(pane), { name = "rovo", process = "rovo", pid = 10, cwd = "/work/repo" }, "job")
+	pane.info = child
+	same(plugin.foreground_agent(pane), { name = "rovo", process = "rovo", pid = 11, cwd = "/work/repo" }, "binary")
+end)
+
 test("does not match an agent name in an editor's arguments", function()
 	local nvim = fake.process("nvim", { "nvim", "codex.md" })
 	local plugin = load_plugin(tab_per_pane({ fake.pane({ id = 1, info = nvim }) }))
