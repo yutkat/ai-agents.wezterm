@@ -1,7 +1,7 @@
 # ai-agents.wezterm
 
 A WezTerm plugin for keeping track of panes that run AI coding agents
-(Claude Code, Codex, Antigravity CLI, ...) across all workspaces. It detects agent panes,
+(Claude Code, Codex, Antigravity CLI, Rovo CLI) across all workspaces. It detects agent panes,
 tracks each agent's state and shows it where you want it. Inspired by [herdr](https://herdr.dev/).
 
 1. [Agent selector](#1-agent-selector): a popup listing every agent pane;
@@ -239,9 +239,10 @@ PID again before pasting.
 
 A pane is an agent pane when its foreground process, or one of its
 descendants, matches an entry in [`agents`](#agent-entries) (claude,
-codex and antigravity by default):
+codex, antigravity and rovo by default).
 
-- The comm name, `argv[0]` or executable basename must equal `process`.
+- The comm name, `argv[0]` or executable basename must match `process`
+  or one of its aliases.
   The executable alone is not enough for version-managed installs, which
   resolve to paths like `.../versions/2.1.199`.
 - Descendants are checked so agents started by wrapper scripts are found.
@@ -310,6 +311,10 @@ then `busy_title`. Everything else is idle.
   '
   ```
 
+- Rovo CLI matches both `rovo` and its binary `atlassian_cli_rovodev`.
+  It has no default title patterns, so it appears idle unless a hook
+  reports a state.
+
 - Without hooks, missing title patterns or a static title usually mean idle.
 
 ## Configuration reference
@@ -325,7 +330,7 @@ All options are optional.
 | `history_limit` | `100`                                                       | Maximum pane focus transitions kept in navigation history. See [navigation history](#5-navigation-history). |
 | `wrappers`      | `{}`                                                        | Wrapper names whose first argument identifies the agent. |
 | `open_review`   | unset                                                       | Callback to [review changes](#6-review-changes) in a Git working tree. |
-| `agents`        | claude, codex, antigravity                                  | Agents to detect. Setting this **replaces** the whole list.                                            |
+| `agents`        | claude, codex, antigravity, rovo                            | Agents to detect. Setting this **replaces** the whole list.                                            |
 
 ### Agent entries
 
@@ -334,6 +339,7 @@ All options are optional.
 | `name`          | Shown in the selector; key for `backgrounds`.                                                                             |
 | `icon`          | Optional usage icon. Falls back to the agent name.                                                                     |
 | `process`       | Process name to match (see [detection](#how-agents-and-states-are-detected)).                                             |
+| `process_aliases` | Optional map of additional process names to `true`. `foreground_agent` returns the primary `process` for all aliases. |
 | `waiting_title` | Optional Lua pattern or list of patterns; a match on the pane title means waiting. Checked first.                         |
 | `failed_title`  | Optional Lua pattern or list of patterns matching a failure.                                                             |
 | `busy_title`    | Optional Lua pattern or list of patterns; checked after `waiting_title`, a match means busy. Otherwise the agent is idle. |
@@ -343,8 +349,8 @@ separate patterns rather than inside a `[]` class.
 
 To track other agents, add them to `agents`. They are detected and
 counted, but need title patterns or hooks to show activity.
-Setting `agents` replaces the defaults, so copy the claude, codex and
-antigravity entries from [`plugin/init.lua`](plugin/init.lua) to keep them.
+Setting `agents` replaces the defaults, so copy the entries you want to
+keep from [`plugin/init.lua`](plugin/init.lua).
 
 Full example:
 

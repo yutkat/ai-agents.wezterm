@@ -4,15 +4,19 @@ local wezterm = require("wezterm")
 return function(deps)
 	local pane_utils = deps.pane
 
+	local function matches_name(agent, name)
+		return name == agent.process or (agent.process_aliases and agent.process_aliases[name])
+	end
+
 	-- Versioned installs may keep the agent name only in comm or argv[0].
 	local interpreters = { node = true, bun = true, bash = true }
 	local function matches_process(agent, info)
 		local argv = info.argv or {}
 		local command = pane_utils.basename(argv[1])
 		if
-			pane_utils.basename(info.name) == agent.process
-			or command == agent.process
-			or pane_utils.basename(info.executable) == agent.process
+			matches_name(agent, pane_utils.basename(info.name))
+			or matches_name(agent, command)
+			or matches_name(agent, pane_utils.basename(info.executable))
 		then
 			return true
 		end
@@ -21,11 +25,11 @@ return function(deps)
 		if interpreters[command] then
 			i = 2
 			command = pane_utils.basename(argv[i])
-			if command and command:gsub("%.[cm]?js$", "") == agent.process then
+			if command and matches_name(agent, command:gsub("%.[cm]?js$", "")) then
 				return true
 			end
 		end
-		return deps.config.wrappers[command] and pane_utils.basename(argv[i + 1]) == agent.process
+		return deps.config.wrappers[command] and matches_name(agent, pane_utils.basename(argv[i + 1]))
 	end
 
 	local function matches_tree(agent, info)
