@@ -704,6 +704,40 @@ test("notifies and marks done when an unseen agent finishes", function()
 	eq(selector_labels(plugin)[1]:match("^✓ claude  %d+s  (.*)$"), "default: ✳ x", "selector label")
 end)
 
+test("routes identical notifications to their own panes without duplicate toasts", function()
+	local first, second = claude_pane(1, "◐ x"), claude_pane(2, "◐ x")
+	local plugin, wezterm = load_plugin(tab_per_pane({ first, second }))
+	local gui = focus(wezterm)
+	local messages = {}
+	plugin.setup({
+		notify = function(pane, message)
+			messages[pane] = message
+		end,
+	})
+	states(plugin)
+	first.title, second.title = "✳ x", "✳ x"
+	states(plugin)
+	eq(messages[first], "claude finished  default: ✳ x")
+	eq(messages[second], messages[first])
+	eq(#gui.toasts, 0)
+	eq(plugin.summary(), "D2")
+end)
+
+test("falls back to a toast if the notification callback fails", function()
+	local pane = codex_pane(1, "my-thread")
+	local plugin, wezterm = load_plugin(tab_per_pane({ pane }))
+	local gui = focus(wezterm)
+	plugin.setup({
+		notify = function()
+			error("unavailable")
+		end,
+	})
+	states(plugin)
+	pane.title = "[ ! ] Action Required"
+	states(plugin)
+	eq(toast_messages(gui), "codex needs you  default: [ ! ] Action Required")
+end)
+
 test("does not notify or mark done while the pane is seen", function()
 	local pane = claude_pane(1, "◐ x")
 	local plugin, wezterm = load_plugin(tab_per_pane({ pane }))

@@ -75,11 +75,15 @@ function M.setup(opts)
 	end
 end
 
+-- Lua 5.4 passes the module path to loaders even when WezTerm disables debug.
+local _, module_path = ...
+
 -- Loads a sibling file next to plugin/init.lua without touching package.path,
 -- avoiding module-name collisions and keeping reload/test instances fresh.
 local function load_sibling(name)
 	local source = debug and debug.getinfo and debug.getinfo(1, "S").source
-	local dir = source and source:sub(1, 1) == "@" and source:sub(2):match("^(.*[/\\])")
+	local path = module_path or (source and source:sub(1, 1) == "@" and source:sub(2))
+	local dir = path and path:match("^(.*[/\\])")
 	if not dir and wezterm.plugin and wezterm.plugin.list then
 		for _, entry in ipairs(wezterm.plugin.list()) do
 			if entry.url and entry.url:find("ai%-agents%.wezterm") then

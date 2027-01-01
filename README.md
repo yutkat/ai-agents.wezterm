@@ -163,8 +163,11 @@ config.keys = {
 }
 ```
 
-- `notify`: set to `false` to turn off the toasts (default `true`); done
-  is still tracked.
+- `notify` defaults to `true`. Set it to `false` to disable toasts while
+  keeping unread results, or pass a function `notify(pane, message)` to
+  replace the toast. It receives the agent's pane and the formatted text.
+  Return promptly so scans can continue. If the callback raises an error,
+  the plugin falls back to the default toast.
 - Toasts and done lag by up to `scan_interval`. Agents already running
   when the config loads do not notify until their state changes.
 - Without a hook, a Claude Code permission prompt can look like completion.
@@ -318,7 +321,7 @@ All options are optional.
 | `icons`         | `{ waiting = "▲ ", failed = "✗ ", done = "✓ ", busy = "● ", idle = "○ " }` | Icon per state, merged per key. See [status summary](#2-status-summary).                               |
 | `scan_interval` | `2`                                                         | Minimum seconds between background scans. The selector and the jump action always scan afresh.         |
 | `backgrounds`   | `{}`                                                        | Background color per agent name, merged per key. See [background tint](#3-background-tint).            |
-| `notify`        | `true`                                                      | Toast when an unseen agent finishes or starts waiting. See [notifications](#4-notifications-and-jump). |
+| `notify`        | `true`                                                      | Boolean or callback for [notifications](#4-notifications-and-jump) on completion, failure or input requests. |
 | `history_limit` | `100`                                                       | Maximum pane focus transitions kept in navigation history. See [navigation history](#5-navigation-history). |
 | `wrappers`      | `{}`                                                        | Wrapper names whose first argument identifies the agent. |
 | `open_review`   | unset                                                       | Callback to [review changes](#6-review-changes) in a Git working tree. |

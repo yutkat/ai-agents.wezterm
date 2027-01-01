@@ -19,7 +19,10 @@ return function(deps)
 
 	-- Toasts on the focused GUI window, else the first one. No timeout, so the
 	-- notification daemon's default applies.
-	local function notify(message)
+	local function notify(pane, message)
+		if type(deps.config.notify) == "function" and pcall(deps.config.notify, pane, message) then
+			return
+		end
 		pcall(function()
 			local windows = wezterm.gui.gui_windows()
 			local target = windows[1]
@@ -66,7 +69,7 @@ return function(deps)
 				current.unread = nil
 			end
 			if prev and event and not seen[id] and deps.config.notify then
-				notify(pane_utils.label(entry, entry.name .. " " .. event))
+				notify(entry.pane, pane_utils.label(entry, entry.name .. " " .. event))
 			end
 			if entry.state ~= "waiting" and entry.state ~= "busy" then
 				entry.state = current.unread or "idle"
